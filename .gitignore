@@ -1,0 +1,34 @@
+# Secretos: NUNCA subir
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Datos locales (la producción vive en Supabase y R2)
+*.db
+*.sqlite3
+.storage/
+music/*
+!music/README.md
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Video temporal
+*.mp4
+*.mov
+*.m4v
+*.webm
+
+# Node (frontend futuro)
+node_modules/
+.next/
+
+.DS_Store

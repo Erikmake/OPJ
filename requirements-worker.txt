@@ -1,0 +1,5 @@
+# Dependencias pesadas, solo para el trabajador que procesa videos
+-r requirements.txt
+faster-whisper>=1.1
+opencv-python-headless>=4.10
+numpy>=2

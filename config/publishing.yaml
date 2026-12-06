@@ -1,0 +1,18 @@
+timezone: America/Santiago
+
+# Horarios iniciales sugeridos (hora local). El calendario los ajusta con datos históricos por cuenta.
+default_slots: ["08:30", "13:00", "19:30", "21:30"]
+min_gap_minutes: 120          # separación mínima entre publicaciones de una misma cuenta
+max_posts_per_day: 3          # por cuenta
+
+metrics_checkpoints:          # mediciones independientes tras la publicación
+  "24h": 24
+  "72h": 72
+  "7d": 168
+
+retries:
+  max_attempts: 4
+
+tiktok:
+  # Hasta aprobar la auditoría de TikTok, todo lo publicado por la API queda privado.
+  default_privacy_level: SELF_ONLY
