@@ -175,6 +175,37 @@ def hook_events(hook: dict, cfg: dict, width: int, p: _Palette, end: float) -> l
     return ev
 
 
+# ----------------------------------------------------------------------------- tarjeta a pantalla completa
+def card_events(card: dict, cfg: dict, width: int, height: int, p: _Palette, start: float, end: float) -> list[str]:
+    """Texto grande centrado, para los tramos con audio aparte (no sale la cara). El fondo (imagen o color) lo pone FFmpeg."""
+    text = (card.get("text") or "").strip()
+    kicker = (card.get("kicker") or "").strip().upper()
+    if not text and not kicker:
+        return []
+    lines, size = fit_text(text, width - 180, [120, 108, 96, 84, 72, 64], 5) if text else ([], 0)
+    line_h = int(size * 1.14)
+    kicker_h = 72 if kicker else 0
+    block = kicker_h + line_h * len(lines)
+    pad = 56
+    top = (height - block) / 2 - 80 - pad
+    ev = [
+        _rect(0, top, width, block + 2 * pad, p.card, start, end, alpha=p.card_alpha, layer=1, fade_in=120, fade_out=150),
+        _rect(0, top, width, 10, p.accent, start, end, layer=2, fade_in=120, fade_out=150),
+        _rect(0, top + block + 2 * pad - 10, width, 10, p.accent, start, end, layer=2, fade_in=120, fade_out=150),
+    ]
+    y = top + pad
+    if kicker:
+        ev.append(_text(width / 2, y, kicker, 44, p.accent, start, end, p, anchor=8, spacing=4))
+        y += kicker_h
+    for line in lines:
+        body = _highlight(line, card.get("highlight"), p)
+        tags = (f"{{\\an8\\pos({width / 2:.0f},{y:.0f})\\fs{size}\\b1\\1c{p.text}\\3c{p.outline}\\bord8\\shad0"
+                f"\\fad(120,150)\\fscx80\\fscy80\\t(0,200,\\fscx100\\fscy100)}}")
+        ev.append(f"Dialogue: 3,{_ts(start)},{_ts(end)},{CARD_STYLE},,0,0,0,,{tags}{body}")
+        y += line_h
+    return ev
+
+
 # ----------------------------------------------------------------------------- gráficos
 def _card_box(x: int, y: int, w: int, h: int, p: _Palette, start: float, end: float) -> list[str]:
     return [
@@ -283,13 +314,17 @@ def default_seconds(spec: dict) -> float:
 
 
 def build_overlay_layer(hook: dict | None, timed: list[TimedOverlay], cfg: dict, width: int, total: float,
-                        hook_seconds: float) -> tuple[str, list[str]]:
-    """Devuelve (línea de estilo, eventos ASS) del gancho y los gráficos. `total` limita el final de cada uno."""
+                        hook_seconds: float, cards: list[tuple[dict, float, float]] | None = None,
+                        height: int = 1920) -> tuple[str, list[str]]:
+    """Devuelve (línea de estilo, eventos ASS) del gancho, los gráficos y las tarjetas de audios aparte
+    (`cards`: [(tarjeta, inicio, fin)]). `total` limita el final de cada uno."""
     ov_cfg = cfg.get("overlays", {})
     p = _palette(cfg, ov_cfg)
     style = (f"Style: {CARD_STYLE},{cfg['captions'].get('font', 'DejaVu Sans')},60,&H00FFFFFF,&H00FFFFFF,&H00000000,"
              "&H00000000,-1,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1\n")
     events: list[str] = []
+    for card, c_start, c_end in cards or []:
+        events += card_events(card, cfg, width, height, p, c_start, min(c_end, total))
     gap = float(ov_cfg.get("gap_after_hook", 0.25))
     hook_end = 0.0
     if hook and ov_cfg.get("enabled", True):

@@ -52,6 +52,8 @@ class ClipProposal:
     # Gancho hablado: una frase corta (~2 s) de cualquier parte de la grabación que se pone ANTES del video:
     # {segment, drop_start_words, drop_end_words}. Después el video parte desde el principio de la idea.
     hook_clip: dict | None = None
+    # Audios grabados aparte por la persona: [{file, at_segment (None = abren el video), card}]
+    audios: list[dict] = field(default_factory=list)
 
     def segment_ranges(self) -> list[tuple[int, int]]:
         return list(self.ranges) or [(self.first_segment, self.last_segment)]
@@ -264,12 +266,28 @@ class _HookClipModel(BaseModel):
     drop_end_words: int = 0  # palabras que se quitan al final
 
 
+class _CardModel(BaseModel):
+    """Lo que se ve mientras suena un audio aparte (no sale la cara): imagen de fondo y/o texto grande."""
+
+    image: str = ""  # nombre de un archivo de la carpeta de materiales (opcional)
+    kicker: str = ""
+    text: str = ""
+    highlight: str = ""
+
+
+class _AudioModel(BaseModel):
+    file: str  # nombre exacto del audio en la carpeta de materiales
+    at_segment: int | None = None  # None = abre el video (es el gancho); N = suena antes del tramo que empieza en el segmento N
+    card: _CardModel = _CardModel()
+
+
 class _ClipModel(BaseModel):
     first_segment: int
     last_segment: int
     # tramos del cuerpo del video, en orden: [primer, último] o [primer, último, quitar_al_inicio, quitar_al_final]
     ranges: list[list[int]] = []
     hook_clip: _HookClipModel | None = None
+    audios: list[_AudioModel] = []
     hook_overlay: _HookModel
     overlays: list[_OverlayModel] = []
     hook: str
@@ -322,6 +340,12 @@ def system_prompt() -> str:
         f"- Duración: suma de los tramos idealmente entre {cfg['target_min']} y {int(cfg['max_duration'] * max_speed)} s de "
         f"material (el programa acelera hasta {max_speed}×, así el video final queda entre {cfg['target_min']} y "
         f"{cfg['max_duration']} s). Nunca más de {int(cfg['max_duration'] * max_speed)} s de material, mínimo {cfg['min_duration']} s.\n"
+        "- `audios` (opcional): audios que la persona grabó aparte (están listados en «Materiales subidos»). "
+        "`{\"file\": \"gancho.m4a\", \"at_segment\": null, \"card\": {\"image\": \"mapa.jpg\", \"text\": \"…\"}}`. "
+        "`at_segment: null` = abre el video: es el gancho hablado y reemplaza a `hook_clip` (no uses los dos); su tarjeta "
+        "muestra el `hook_overlay`. Un número N = el audio suena justo antes del tramo de `ranges` que empieza en el segmento N, "
+        "con la tarjeta (`card.text` y/o `card.image`) a pantalla completa: **mientras suena un audio aparte no sale la cara**. "
+        "Usa solo audios que existan, con el nombre exacto; el gancho en audio sigue las mismas reglas de inicio.\n"
         "- `hook_overlay` es **obligatorio**: el gancho en pantalla de los primeros 2 s (`text` de ~7 palabras, `highlight`, `kicker`) "
         "y debe decir lo mismo que el gancho hablado.\n"
         "- `overlays`: 3–6 gráficos (`stat`, `bars`, `list`, `label`) con `at_segment` dentro de los tramos elegidos. "
@@ -350,6 +374,7 @@ def _to_plan(p: _PlanModel, provider: str, usage: dict) -> EditorialPlan:
             ranges=ranges, hook_overlay=c.hook_overlay.model_dump(),
             overlays=[o.model_dump() for o in c.overlays], trims=trims,
             hook_clip=c.hook_clip.model_dump() if c.hook_clip else None,
+            audios=[a.model_dump() for a in c.audios],
         ))
     director = p.director if p.director in director_names() else "observador"
     return EditorialPlan(director, p.subject, p.central_idea, p.target_audience, p.hook,
@@ -411,7 +436,44 @@ def _check_hook_words(k: int, where: str, words: list, *, hook: bool) -> None:
             "`drop_start_words` o elige otra frase.")
 
 
-def validate_clip_models(clips: list[_ClipModel], n_segments: int, segments: list[Segment] | None = None) -> None:
+def _validate_audios(k: int, c: _ClipModel, raw: list[list[int]], library) -> None:
+    """Audios grabados aparte: existen, van en un punto válido y el gancho en audio empieza bien."""
+    if not c.audios:
+        return
+    if library is None:
+        raise PlanFileError(f"Clip {k}: usa `audios` pero no se indicó la carpeta de materiales (`--material`)")
+    starts = {r[0] for r in raw}
+    hooks = [a for a in c.audios if a.at_segment is None]
+    if len(hooks) > 1:
+        raise PlanFileError(f"Clip {k}: solo un audio puede abrir el video (`at_segment: null`)")
+    if hooks and c.hook_clip is not None:
+        raise PlanFileError(f"Clip {k}: el gancho es un audio aparte; quita `hook_clip` (no se usan los dos)")
+    seen_points = set()
+    for a in c.audios:
+        clip = library.audios.get(a.file)
+        if clip is None:
+            have = ", ".join(library.audios) or "ninguno"
+            raise PlanFileError(f"Clip {k}: el audio `{a.file}` no está en la carpeta de materiales (hay: {have})")
+        if a.card.image and a.card.image not in library.images:
+            have = ", ".join(library.images) or "ninguna"
+            raise PlanFileError(f"Clip {k}: la imagen `{a.card.image}` no está en la carpeta de materiales (hay: {have})")
+        if a.at_segment is not None and a.at_segment not in starts:
+            raise PlanFileError(f"Clip {k}: el audio `{a.file}` va antes del segmento {a.at_segment}, pero ningún tramo de "
+                                f"`ranges` empieza ahí (empiezan en: {sorted(starts)})")
+        if a.at_segment in seen_points:
+            raise PlanFileError(f"Clip {k}: hay dos audios en el mismo punto (segmento {a.at_segment})")
+        seen_points.add(a.at_segment)
+        if a.at_segment is not None and not (a.card.text.strip() or a.card.image):
+            raise PlanFileError(f"Clip {k}: el audio `{a.file}` necesita `card.text` o `card.image`: no sale la cara mientras suena")
+        if a.at_segment is None:
+            if not (1.0 <= clip.duration <= 6.0):
+                raise PlanFileError(f"Clip {k}: el audio de gancho `{a.file}` dura {clip.duration:.1f} s; debe durar entre 1 y 6 s "
+                                    "(grábalo más corto)")
+            _check_hook_words(k, f"el audio de gancho `{a.file}`", clip.words, hook=True)
+
+
+def validate_clip_models(clips: list[_ClipModel], n_segments: int, segments: list[Segment] | None = None,
+                         library=None) -> None:
     """Errores claros (en español) para que el agente corrija el plan y repita."""
     last_index = n_segments - 1
     for k, c in enumerate(clips, 1):
@@ -428,6 +490,7 @@ def validate_clip_models(clips: list[_ClipModel], n_segments: int, segments: lis
                 raise PlanFileError(f"Clip {k}: los tramos deben ir en el orden original y sin solaparse: {list(a)} → {list(b)}")
         if not c.hook_overlay.text.strip():
             raise PlanFileError(f"Clip {k}: falta `hook_overlay.text`, el gancho de los primeros 2 segundos")
+        _validate_audios(k, c, raw, library)
         if segments is not None:
             for r in raw:
                 ds, de = (r[2], r[3]) if len(r) == 4 else (0, 0)
@@ -479,8 +542,9 @@ class PlanFileEditorial:
 
     name = "agente"
 
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, library=None):
         self.path = Path(path)
+        self.library = library  # materiales (audios aparte e imágenes) que el plan puede usar
 
     def plan(self, segments: list[Segment], duration: float) -> EditorialPlan:
         try:
@@ -489,7 +553,7 @@ class PlanFileEditorial:
             raise PlanFileError(f"No existe el plan {self.path}") from exc
         except ValidationError as exc:
             raise PlanFileError(f"El plan {self.path} no tiene el formato esperado: {exc}") from exc
-        validate_clip_models(p.clips, len(segments), segments)
+        validate_clip_models(p.clips, len(segments), segments, self.library)
         return _to_plan(p, self.name, {})
 
 
@@ -499,7 +563,7 @@ def plan_template() -> dict:
     return {
         "director": director_names()[0], "subject": "…", "central_idea": "…", "target_audience": "…", "hook": "…",
         "editorial_decision": "publish", "reasoning": "…",
-        "clips": [{"first_segment": 3, "last_segment": 20, "ranges": [[3, 8], [14, 20]],
+        "clips": [{"first_segment": 3, "last_segment": 20, "ranges": [[3, 8], [14, 20]], "audios": [],
                    "hook_clip": {"segment": 17, "drop_start_words": 0, "drop_end_words": 0},
                    "hook_overlay": {"kicker": "…", "text": "…", "highlight": "…"},
                    "overlays": [

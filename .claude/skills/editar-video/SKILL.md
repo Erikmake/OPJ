@@ -28,9 +28,20 @@ export PYTHONPATH=backend TRANSCRIPTION_PROVIDER=faster_whisper
 `python -m app.cli doctor` revisa que todo esté (marca con ✗ lo crítico). Si el computador es lento o el video dura
 más de 10 min, `export WHISPER_MODEL=base` (más rápido, algo menos preciso).
 
+## 2b. Audios grabados aparte (opcional)
+Si la persona sube **audios sueltos** (por ejemplo el gancho o frases para tramos donde no sale su cara) y/o **imágenes**:
+cópialos a `trabajo/<nombre>/materiales/` (los archivos subidos al chat están en `/root/.claude/uploads/…`). Se transcriben
+solos con el mismo comando de abajo (`--material`) y quedan listados en `para_el_agente.md`. Usa el nombre exacto del archivo.
+
+**Libreto:** si te piden el libreto, escribe `trabajo/<nombre>/libreto.md` con las frases que debe grabar la persona: un
+archivo por frase (nombre sugerido: `gancho.m4a`, `parte1.m4a`…), el texto exacto, dónde va (gancho o antes de qué tramo) y qué
+se verá (imagen o tarjeta). El gancho: afirmación completa de 1–6 s (ideal ~2–3 s), sin «ya que», «entonces», saludos ni dudas.
+Solo cifras y hechos que la persona confirmó; no inventes datos. Pídele grabar en un lugar cerrado, una frase por audio, sin correcciones.
+
 ## 3. Transcribir
 ```bash
-python -m app.cli transcribe trabajo/<nombre>/original.mp4 --out trabajo/<nombre>
+python -m app.cli transcribe trabajo/<nombre>/original.mp4 --out trabajo/<nombre> \
+  [--material trabajo/<nombre>/materiales]
 ```
 Genera `transcripcion.json` y `para_el_agente.md`. Avísale al usuario cuánto tardó.
 
@@ -49,6 +60,11 @@ Genera `transcripcion.json` y `para_el_agente.md`. Avísale al usuario cuánto t
   recórtalo por palabra (`drop_start_words`). El programa rechaza el plan si lo incumples. Antes de escribir el plan,
   mira la primera palabra de tu gancho y la del cuerpo. Si no hay frase suelta que sirva, el cuerpo abre con la afirmación
   fuerte y no usas `hook_clip`. Tramos con recorte: `[primero, último, quitar_inicio, quitar_final]`.
+- **Audios aparte (`audios`):** si hay materiales, un audio con `at_segment: null` abre el video como gancho (reemplaza a
+  `hook_clip`; su tarjeta muestra el `hook_overlay` sobre la imagen `card.image` si la hay) y un audio con `at_segment: N`
+  suena justo antes del tramo de `ranges` que empieza en el segmento N, con `card.text` y/o `card.image` a pantalla completa.
+  Mientras suena un audio aparte **no sale la cara**. Hazlo cuando la cara no aporta (cifras, mapas, listas) o para repetir
+  una frase mal dicha. Usa los nombres exactos; si falta un archivo, el programa rechaza el plan.
 - **Gancho en pantalla y gráficos son obligatorios** (manual de ganchos y gráficos, dentro de `para_el_agente.md`):
   `hook_overlay` (~7 palabras que dicen lo mismo que el gancho hablado) y 3–6 `overlays` (`stat`, `bars`, `list`, `label`)
   con `at_segment` dentro de los tramos. Solo cifras que la persona dijo; si la transcripción de una cifra es
@@ -60,7 +76,8 @@ Genera `transcripcion.json` y `para_el_agente.md`. Avísale al usuario cuánto t
 ## 5. Cortar, editar y exportar
 ```bash
 python -m app.cli process trabajo/<nombre>/original.mp4 \
-  --transcript trabajo/<nombre>/transcripcion.json --plan trabajo/<nombre>/plan.json --export salida/<nombre>
+  --transcript trabajo/<nombre>/transcripcion.json --plan trabajo/<nombre>/plan.json --export salida/<nombre> \
+  [--material trabajo/<nombre>/materiales]
 ```
 - Si dice `Plan inválido`, corrige el JSON y repite.
 - Revisa en la salida que el clip tenga `qc_passed: true`. Si falló, lee `qc_report` y dilo con claridad.

@@ -23,6 +23,7 @@ from app.database.models import (
     Transcript,
 )
 from app.services import cost_tracker, media
+from app.services.material import AudioInsert, get_library
 from app.services.clip_selector import validate_proposals
 from app.services.editorial import content_hash, get_editorial, prompt_bundle, trimmed_words
 from app.services.storage import get_storage
@@ -155,7 +156,8 @@ def process_recording(db: Session, payload: dict) -> None:
             )
             db.add(brief)
             db.flush()
-        cuts = validate_proposals(plan.clips, segments, probe.duration) if plan.editorial_decision == "publish" else []
+        library = get_library()
+        cuts = validate_proposals(plan.clips, segments, probe.duration, library) if plan.editorial_decision == "publish" else []
         if not cuts:
             rec.status = "no_content"
             rec.error_message = "Sin fragmentos publicables: " + (plan.reasoning or "")[:500]
@@ -181,6 +183,9 @@ def process_recording(db: Session, payload: dict) -> None:
                     result = render_clip(
                         src, probe, cut.start, cut.end, [segments[i] for i in cut.segment_indices()],
                         workdir, f"clip-{clip.id}", spans=cut.spans, hook=p.hook_overlay,
+                        inserts=[AudioInsert(library.audios[i["file"]], i["before_range"], i["card"],
+                                             library.images.get((i["card"] or {}).get("image", "")))
+                                 for i in cut.inserts],
                         opener=cut.opener, opener_segments=[segments[cut.opener_segment]] if cut.opener_segment is not None else None,
                         overlays=[{**o, "at": segments[o["at_segment"]].start} for o in p.overlays
                                   if 0 <= o.get("at_segment", -1) < len(segments)])
@@ -194,6 +199,10 @@ def process_recording(db: Session, payload: dict) -> None:
                     report["speech_wpm"] = result.wpm
                     report["audio"] = result.loudness
                     report["hook_overlay"] = p.hook_overlay
+                    if cut.inserts:
+                        report["audios"] = [{"file": i["file"], "antes_del_tramo": i["before_range"],
+                                             "seconds": round(library.audios[i["file"]].duration, 1),
+                                             "text": library.audios[i["file"]].text} for i in cut.inserts]
                     if cut.opener:
                         report["hook_clip"] = {"segment": cut.opener_segment, "seconds": round(cut.opener[1] - cut.opener[0], 1),
                                                "from": round(cut.opener[0], 1),

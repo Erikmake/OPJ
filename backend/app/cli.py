@@ -29,13 +29,14 @@ from sqlalchemy import func, select
 from app.database.models import Account, Clip, CostEvent, ProcessingRun, Recording, Script
 from app.database.session import get_sessionmaker
 from app.services import editorial, media, queue, transcription
+from app.services.material import load_library, set_library
 from app.services.learning import recommendations, run_learning
 from app.services.retention import cleanup
 from app.services.storage import get_storage
 from app.workers.runner import HANDLERS, run_forever, tick
 
 
-def cmd_transcribe(video: str, out: str) -> int:
+def cmd_transcribe(video: str, out: str, material: str | None = None) -> int:
     src, outdir = Path(video), Path(out)
     if not src.exists():
         print(f"No existe: {video}", file=sys.stderr)
@@ -46,6 +47,7 @@ def cmd_transcribe(video: str, out: str) -> int:
     result = transcription.get_transcriber().transcribe(src, info.duration)
     secs = time.monotonic() - t0
     transcription.save_transcript(result, outdir / "transcripcion.json")
+    lib = load_library(material) if material else None  # transcribe los audios aparte y los deja en caché
     plan_path = outdir / "plan.json"
     brief = (
         "# Encargo para el agente editorial\n\n"
@@ -55,6 +57,7 @@ def cmd_transcribe(video: str, out: str) -> int:
         + json.dumps(editorial.plan_template(), ensure_ascii=False, indent=2)
         + "\n```\n\n---\n\n" + editorial.system_prompt()
         + "\n\n---\n\n# Grabación\n" + editorial.format_segments(result.segments, info.duration) + "\n"
+        + (("\n---\n\n" + lib.brief()) if lib and lib.brief() else "")
     )
     (outdir / "para_el_agente.md").write_text(brief, encoding="utf-8")
     print(json.dumps({"video": src.name, "duration_min": round(info.duration / 60, 2),
@@ -82,6 +85,9 @@ def _export(db, rid, outdir: Path) -> list[str]:
         where = " + ".join(f"{a:.1f}–{b:.1f}" for a, b in spans)
         extra = f" · velocidad {qc['speed']}×" if qc.get("speed") else ""
         lines.append(f"Original {where} s{extra} · gancho hablado: «{c.hook}»")
+        for a in qc.get("audios") or []:
+            pos = "abre el video" if a["antes_del_tramo"] is None else f"antes del tramo {a['antes_del_tramo'] + 1}"
+            lines.append(f"Audio aparte `{a['file']}` ({a['seconds']} s, {pos}): «{a['text']}»")
         hc = qc.get("hook_clip")
         if hc:
             lines.append(f"Gancho hablado ({hc['seconds']} s, sacado de {hc['from']} s del original): «{hc['text']}»")
@@ -97,14 +103,17 @@ def _export(db, rid, outdir: Path) -> list[str]:
 
 
 def cmd_process(files: list[str], transcript: str | None = None, plan: str | None = None,
-                export: str | None = None) -> int:
+                export: str | None = None, material: str | None = None) -> int:
     if (transcript or plan or export) and len(files) != 1:
         print("--transcript, --plan y --export se usan con un solo video", file=sys.stderr)
         return 1
+    # los audios aparte se transcriben antes de fijar la transcripción guardada del video
+    library = load_library(material) if material else None
+    set_library(library)
     if transcript:
         transcription.set_transcriber(transcription.SavedTranscriber(transcript))
     if plan:
-        provider = editorial.PlanFileEditorial(plan)
+        provider = editorial.PlanFileEditorial(plan, library)
         segs = transcription.get_transcriber().transcribe(Path(files[0]), 0).segments
         try:  # se valida antes de encolar: un plan mal escrito no debe entrar en reintentos
             provider.plan(segs, 0)
@@ -213,9 +222,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--transcript", help="transcripcion.json de `transcribe` (no vuelve a transcribir)")
     p.add_argument("--plan", help="plan.json escrito por el agente (proveedor editorial `agente`)")
     p.add_argument("--export", help="carpeta donde dejar clip-N.mp4 y textos.md")
+    p.add_argument("--material", help="carpeta con audios grabados aparte e imágenes que el plan puede usar")
     t = sub.add_parser("transcribe")
     t.add_argument("video")
     t.add_argument("--out", required=True)
+    t.add_argument("--material", help="carpeta con audios grabados aparte e imágenes (se transcriben y se listan para el agente)")
     c = sub.add_parser("cleanup")
     c.add_argument("--dry-run", action="store_true")
     sub.add_parser("learn")
@@ -231,9 +242,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         run_forever()
     elif args.cmd == "process":
-        return cmd_process(args.files, args.transcript, args.plan, args.export)
+        return cmd_process(args.files, args.transcript, args.plan, args.export, args.material)
     elif args.cmd == "transcribe":
-        return cmd_transcribe(args.video, args.out)
+        return cmd_transcribe(args.video, args.out, args.material)
     elif args.cmd == "cleanup":
         with get_sessionmaker()() as db:
             print(json.dumps(cleanup(db, dry_run=args.dry_run), indent=2))
