@@ -3,6 +3,7 @@ subtítulos, gancho y gráficos, voz limpia y volumen fijo."""
 from __future__ import annotations
 
 import copy
+import logging
 import random
 import subprocess
 import time
@@ -10,13 +11,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.config import REPO_ROOT, video_config
-from app.services import audio_enhance, media
+from app.services import audio_enhance, media, remotion_layer
 from app.services.captions import Interval, build_ass, build_timeline, map_time, remap_words
 from app.services.material import AudioInsert
 from app.services.framing import Crop, compute_crop
-from app.services.overlays import (IMAGE_CARD_H, IMAGE_CARD_W, TimedOverlay, build_overlay_layer, default_seconds,
-                                   overlay_window)
+from app.services.overlays import (IMAGE_CARD_H, IMAGE_CARD_W, TimedOverlay, build_overlay_layer,
+                                   build_overlay_scene, default_seconds, overlay_window)
 from app.services.transcription import Segment, Word
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -166,6 +169,7 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
     # 4. Subtítulos + gancho + gráficos + tarjetas (tiempos del video final, ya acelerado)
     ass_path = workdir / f"{name}.ass"
     drawn = 0
+    layer_path: Path | None = None  # capa transparente de Remotion (si se usa)
     timed = []
     for o in overlays or []:
         at = map_time(float(o["at"]), timeline)
@@ -203,13 +207,24 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
                 card = {**{k: v for k, v in hook.items() if k in ("kicker", "text", "highlight")},
                         **{k: v for k, v in card.items() if v}}
             cards.append((card, pc["out"] / speed, (pc["out"] + pc["len"]) / speed))
-        if hook or timed or cards:
-            extra_style, extra_events = build_overlay_layer(
-                None if hook_card else hook, timed, cfg, W, final_total,
-                hook_secs,  # con gancho hablado, la tarjeta dura lo que dura esa frase (entre 1,5 y 3 s)
-                cards=cards, height=H)
-            drawn = len(extra_events)
-        ass_path.write_text(build_ass(words, cfg["captions"], W, H, extra_style, extra_events), encoding="utf-8")
+        shown_hook = None if hook_card else hook
+        if cfg.get("style", {}).get("engine", "remotion") == "remotion" and remotion_layer.available():
+            # motor nuevo: subtítulos, gancho y gráficos animados como un video transparente
+            try:
+                scene = build_overlay_scene(shown_hook, timed, cfg, final_total, hook_secs, cards=cards)
+                layer_path = remotion_layer.render_layer(scene, words, final_total, workdir / f"{name}_capa.webm", cfg)
+                drawn = len(scene["items"]) + len(scene["cards"]) + (1 if scene["hook"] else 0)
+            except remotion_layer.RemotionError as exc:
+                log.warning("Remotion falló, se usan los gráficos ASS: %s", exc)
+                layer_path = None
+        if layer_path is None:
+            if hook or timed or cards:
+                extra_style, extra_events = build_overlay_layer(
+                    shown_hook, timed, cfg, W, final_total,
+                    hook_secs,  # con gancho hablado, la tarjeta dura lo que dura esa frase (entre 1,5 y 3 s)
+                    cards=cards, height=H)
+                drawn = len(extra_events)
+            ass_path.write_text(build_ass(words, cfg["captions"], W, H, extra_style, extra_events), encoding="utf-8")
 
     # 5. Grafo de filtros. Entrada con búsqueda rápida al inicio; los tramos se expresan relativos a `start`.
     face_pieces = [pc for pc in pieces if pc["kind"] in ("face", "opener")]
@@ -279,7 +294,12 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
         parts.append(chain)
         parts.append(f"[{last}][img{k}]overlay={px}:{py}:eof_action=pass:enable='between(t,{w_start:.3f},{w_end:.3f})'[vi{k}]")
         last = f"vi{k}"
-    parts.append(f"[{last}]" + (f"ass={ass_path.as_posix()}" if cfg["captions"].get("enabled", True) else "null") + "[vout]")
+    if layer_path is not None:  # el decodificador libvpx-vp9 conserva la transparencia (el nativo la pierde)
+        inputs += ["-c:v", "libvpx-vp9", "-i", str(layer_path)]
+        parts.append(f"[{last}][{n_in}:v]overlay=format=auto:eof_action=pass[vout]")
+        n_in += 1
+    else:
+        parts.append(f"[{last}]" + (f"ass={ass_path.as_posix()}" if cfg["captions"].get("enabled", True) else "null") + "[vout]")
 
     # 6. Voz: limpieza + ritmo + nivelación; volumen exacto con loudnorm en dos pasadas
     loudness: dict = {}

@@ -89,6 +89,23 @@ PYCODE
   done_step
 fi
 
+# 4b. Remotion (gráficos y subtítulos animados): opcional. Sin Node o sin esta instalación se usan los gráficos ASS de siempre.
+if command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
+  step "Remotion (gráficos y subtítulos animados)"
+  rhashes="remotion/node_modules/.videobrain-setup.sha256"
+  if ! sha256sum --check --status "$rhashes" 2>/dev/null; then
+    rm -f "$rhashes"
+    if (cd remotion && npm install --no-audit --no-fund --loglevel=error >/dev/null 2>&1); then
+      sha256sum remotion/package.json remotion/package-lock.json > "$rhashes" || rm -f "$rhashes"
+    else
+      warn "npm install en remotion/ falló; se usarán los gráficos ASS (más simples)"
+    fi
+  fi
+  done_step
+else
+  warn "Node no está instalado: se usarán los gráficos ASS (más simples). Para el estilo animado instala Node 18+."
+fi
+
 # 5. Base local de la sesión (SQLite) con las migraciones al día
 step "Base de datos local (migraciones)"
 PYTHONPATH=backend "$PY" -m alembic upgrade head >/dev/null 2>&1 || warn "alembic upgrade head falló"

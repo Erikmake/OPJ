@@ -190,6 +190,13 @@ def cmd_doctor() -> int:
     add("fuente DejaVu Sans (subtítulos y gráficos)", "dejavu sans" in fonts.lower(), False, "apt-get install fonts-dejavu-core")
     for mod, why in (("faster_whisper", "transcripción local"), ("cv2", "encuadre por rostro"), ("numpy", "cálculos")):
         add(f"librería {mod}", importlib.util.find_spec(mod) is not None, mod == "faster_whisper", why)
+    from app.services import remotion_layer
+
+    add("Node + Remotion (gráficos animados)", remotion_layer.available(), False,
+        "bash scripts/setup_editor.sh lo instala; sin él se usan los gráficos ASS, más simples")
+    add("códec libvpx-vp9 (capa transparente)", audio_enhance.ffmpeg_has_filter("overlay")
+        and "libvpx-vp9" in subprocess.run(["ffmpeg", "-hide_banner", "-decoders"], capture_output=True, text=True).stdout,
+        False, "FFmpeg sin libvpx-vp9: Remotion no se puede pegar y se usan los gráficos ASS")
     width = max(len(r[0]) for r in rows)
     failed_critical = False
     for name, ok, critical, detail in rows:
