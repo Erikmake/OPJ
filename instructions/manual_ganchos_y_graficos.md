@@ -1,19 +1,59 @@
 # Manual de ganchos y recursos visuales
 
-Todo video lleva **gancho en pantalla durante los primeros 2 segundos** y **gráficos** que refuercen lo que se dice.
+Todo video lleva **gancho** (audio + pantalla, los primeros ~2 segundos) y **gráficos** que refuercen lo que se dice.
 Los directores los escriben en el plan; el programa los dibuja, los anima y los sincroniza con la voz.
 
-## 1. Gancho en pantalla (`hook_overlay`, obligatorio)
-- Aparece desde el primer cuadro y dura 2 s. Es lo que decide si se sigue viendo o se pasa de largo.
-- `text`: máximo ~7 palabras. Una cifra, una pregunta, un error o una promesa **cierta** de lo que se dice en el clip.
+## 1. Qué es un gancho
+Un gancho es una **afirmación completa que se entiende sin contexto**, dicha con seguridad. Existe para que la gente
+se quede pegada los primeros 2 segundos; no tiene que ser el comienzo real de la explicación.
+
+Estructura que funciona: **lugar o sujeto + verbo en presente + cifra o consecuencia**.
+- Bien: «En Chile se rematan mil propiedades al mes.» · «El 100 % de rentabilidad existe, y es legal.» ·
+  «Nadie te cuenta esto de los remates.» · «¿Sabías que una pyme pierde plata vendiendo más?»
+- Mal: «Ya que en Chile se están rematando…» (conector: la frase queda a medias) · «Entonces hay todo un mundo…» ·
+  «Hola, mira, me tomé la molestia de…» · «Creo que como que más o menos…».
+
+**Con qué palabras SÍ empieza:** un lugar o sujeto («En Chile…», «Cada mes…»), una cifra («250 millones…»),
+un verbo de mando («Mira esto…», «Olvida…»), una pregunta directa («¿Sabías que…?») o una negación fuerte
+(«Nadie te cuenta…», «No compres sin…»).
+**Con cuáles NO:** conectores (ya que, entonces, y, pero, porque, o sea, así que, además, también), saludos y relleno
+(hola, buenos días, bueno, eh, a ver), dudas (creo que, quizás, tal vez) y referencias a algo anterior («eso», «lo que te decía»).
+El programa rechaza el plan si el gancho hablado empieza con una de estas palabras.
+
+## 2. El gancho hablado (`hook_clip`, obligatorio)
+El gancho es **un fragmento aparte, de ~2 s (entre 1 y 4), que se pone ANTES del video**. Se corta ahí, y después el
+video **parte desde el principio de la idea, como si nada**. Más adelante en el video aparece de nuevo esa misma
+idea, ahora explicada: eso es normal y es lo que mantiene a la gente viendo.
+
+- Sale de **cualquier parte de la grabación**, no tiene por qué ser del tramo con el que empieza el cuerpo.
+  Busca la frase más fuerte de todo lo que se dijo: la cifra más grande, la afirmación más llamativa, la pregunta.
+- `hook_clip: {"segment": N, "drop_start_words": a, "drop_end_words": b}`. Con `drop_start_words` quitas las palabras
+  del inicio del segmento («Ya que» = 2) y con `drop_end_words` las del final, para quedarte justo con la
+  afirmación limpia. Cuenta las palabras tal como aparecen en la transcripción numerada.
+- Reglas: la frase debe estar completa (empieza con una afirmación y termina donde cierra la idea), durar 1–4 s,
+  y **no puede ser el mismo inicio del cuerpo** (se repetiría pegada). Es una frase **dicha por la persona**: no inventes ni
+  cambies palabras.
+- El cuerpo del video (`ranges`) parte donde la idea empieza de verdad, en el orden original. Puede empezar con un saludo corto
+  o con «Mira…» porque el gancho ya hizo el trabajo, pero nunca con un conector («Ya que…», «Entonces…», «Y…»).
+- Si no hay una frase suelta que sirva, el cuerpo mismo debe partir con la afirmación fuerte (recórtale lo que sobre con
+  `drop_start_words` en el primer tramo `[a, b, quitar_inicio, quitar_final]`) y no usas `hook_clip`. En ese caso el inicio del cuerpo
+  es el gancho y se aplican las reglas estrictas de arriba (ni saludos).
+- Escribe en `hook` la frase literal del gancho hablado.
+
+## 2b. El gancho en pantalla (`hook_overlay`, obligatorio)
+- Aparece desde el primer cuadro y dura lo que dura el gancho hablado (~2 s). Una tarjeta con texto grande.
+- `text`: máximo ~7 palabras. **Debe decir lo mismo que el gancho hablado**: la misma afirmación, leída y escrita.
   Mejor: «1.000 propiedades se rematan cada mes», «El error que más cuesta a una pyme», «¿Por qué casi nadie gana en remates?».
 - `highlight`: la cifra o palabra clave del texto (se pinta de color). `kicker`: el tema en 2–3 palabras (opcional).
-- Nunca inventes: la cifra o la idea del gancho debe estar en lo que la persona dijo dentro de los tramos elegidos.
-- El gancho de pantalla puede ser distinto de la frase hablada, pero debe decir lo mismo y no prometer más.
+- Nunca inventes: la cifra o la idea debe estar en lo que la persona dijo dentro de los tramos elegidos.
+- Redacta el texto como afirmación (sujeto + verbo + cifra), nunca con conectores («Ya que…», «Entonces…»).
 
-## 2. Gancho hablado
-- El primer tramo empieza en la frase más fuerte de la idea (nunca en el saludo ni en muletillas).
-- No reordenes frases para inventar un gancho: los tramos siempre van en el orden original.
+## 2c. Continuidad: del gancho al cuerpo
+- Tras el gancho, el video **no lo menciona ni se disculpa**: sigue con la idea desde el principio, en orden original.
+- El primer gráfico (`overlay`) espera un instante después de la tarjeta del gancho; no los pongas pegados (≥ 2,5 s).
+- Entre el gancho y el cuerpo debe haber **un cambio visual claro** (la tarjeta desaparece y aparece el primer gráfico o un `label`
+  que sitúa el tema: «Remates judiciales · Chile»).
+- El cierre del video responde al gancho: si el gancho prometió una cifra, la cifra se explica antes de terminar.
 
 ## 3. Gráficos (`overlays`)
 Se muestran en la franja superior, sin tapar la cara ni los subtítulos. Máximo uno cada ~5 s y no antes de 2,5 s.

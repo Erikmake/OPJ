@@ -82,6 +82,9 @@ def _export(db, rid, outdir: Path) -> list[str]:
         where = " + ".join(f"{a:.1f}–{b:.1f}" for a, b in spans)
         extra = f" · velocidad {qc['speed']}×" if qc.get("speed") else ""
         lines.append(f"Original {where} s{extra} · gancho hablado: «{c.hook}»")
+        hc = qc.get("hook_clip")
+        if hc:
+            lines.append(f"Gancho hablado ({hc['seconds']} s, sacado de {hc['from']} s del original): «{hc['text']}»")
         hook_text = (qc.get("hook_overlay") or {}).get("text")
         if hook_text:
             lines.append(f"Gancho en pantalla (2 s): «{hook_text}»")

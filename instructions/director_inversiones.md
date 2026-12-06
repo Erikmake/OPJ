@@ -11,6 +11,7 @@ Obligatorio: nada de recomendaciones personalizadas ni promesas de rentabilidad.
 lo sugiere, la descripción debe aclarar que es opinión y no asesoría financiera.
 
 ## Gancho y gráficos
+- Gancho hablado (`hook_clip`): la afirmación más fuerte de toda la grabación, completa y sin conectores ni saludos al inicio (manual de ganchos). El texto en pantalla dice lo mismo.
 - Gancho en pantalla: una pregunta o cifra sobre riesgo o concepto («¿Qué pasa si sube la tasa?»). Nunca una promesa
   de rentabilidad.
 - `stat` para tasas, plazos o montos dichos; `bars` para comparar alternativas; `label` para marcar «Riesgo» o «Ejemplo».

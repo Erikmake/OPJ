@@ -19,8 +19,9 @@ class Interval:
         return self.src_end - self.src_start
 
 
-def build_timeline(keep: list[tuple[float, float]]) -> list[Interval]:
-    out, t = [], 0.0
+def build_timeline(keep: list[tuple[float, float]], offset: float = 0.0) -> list[Interval]:
+    """`offset`: segundos que ocupa antes el gancho hablado (el cuerpo del video empieza después)."""
+    out, t = [], offset
     for a, b in keep:
         out.append(Interval(a, b, t))
         t += b - a

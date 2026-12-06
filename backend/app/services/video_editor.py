@@ -14,7 +14,7 @@ from app.services import audio_enhance, media
 from app.services.captions import build_ass, build_timeline, map_time, remap_words
 from app.services.framing import Crop, compute_crop
 from app.services.overlays import TimedOverlay, build_overlay_layer, default_seconds
-from app.services.transcription import Segment
+from app.services.transcription import Segment, Word
 
 
 @dataclass
@@ -58,9 +58,11 @@ def _music_track(cfg: dict) -> Path | None:
 def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
                 segments: list[Segment], workdir: Path, name: str, *,
                 spans: list[tuple[float, float]] | None = None, hook: dict | None = None,
-                overlays: list[dict] | None = None) -> RenderResult:
+                overlays: list[dict] | None = None, opener: tuple[float, float] | None = None,
+                opener_segments: list[Segment] | None = None) -> RenderResult:
     """Renderiza un video. `spans` son los tramos del original (segundos) que se unen en orden; sin ellos se usa
-    [start, end]. `segments` deben ser solo los de esos tramos. `overlays` traen `at` (segundos del original)."""
+    [start, end]. `segments` deben ser solo los de esos tramos. `overlays` traen `at` (segundos del original).
+    `opener` es el gancho hablado: una frase corta del original (de cualquier parte) que va antes del cuerpo."""
     cfg = video_config()
     out_cfg = cfg["output"]
     W, H, fps = int(out_cfg["width"]), int(out_cfg["height"]), int(out_cfg["fps"])
@@ -74,11 +76,22 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
     keep: list[tuple[float, float]] = []
     for a, b in spans:
         keep += keep_intervals(src, a, b, cfg.get("silence", {})) if has_audio else [(a, b)]
-    timeline = build_timeline(keep)
-    total = sum(b - a for a, b in keep)
+    open_len = (opener[1] - opener[0]) if opener else 0.0
+    timeline = build_timeline(keep, offset=open_len)
+    total = sum(b - a for a, b in keep) + open_len
+    # el recorte por palabra deja fuera palabras de los segmentos (p. ej. «Ya que»): no deben salir en los subtítulos
+    def _inside(w, spans_):
+        mid = (w.start + w.end) / 2
+        return any(a <= mid <= b for a, b in spans_)
+
+    body_segments = [Segment(s.start, s.end, s.text, [w for w in s.words if _inside(w, spans)]) for s in segments]
+    open_words = []
+    if opener:
+        oa, ob = opener
+        open_words = [w for s in (opener_segments or []) for w in s.words if oa <= (w.start + w.end) / 2 <= ob]
 
     # 2. Ritmo de habla -> velocidad (igual para todos los videos, hable lento o rápido)
-    words_all = [w for seg in segments for w in seg.words]
+    words_all = [w for seg in body_segments for w in seg.words] + open_words
     wpm = audio_enhance.speech_rate_wpm(words_all, total) if has_audio else 0.0
     speed = audio_enhance.choose_speed(wpm, cfg, total, float(cfg["clips"]["max_duration"])) if has_audio else 1.0
     final_total = total / speed
@@ -92,7 +105,8 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
     ass_path = workdir / f"{name}.ass"
     drawn = 0
     if cfg["captions"].get("enabled", True):
-        words = remap_words(segments, timeline, speed)
+        words = [Word((w.start - opener[0]) / speed, (w.end - opener[0]) / speed, w.word) for w in open_words]
+        words += remap_words(body_segments, timeline, speed)
         extra_style, extra_events = "", []
         timed = []
         for o in overlays or []:
@@ -102,14 +116,19 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
                 timed.append(TimedOverlay(o, ts, ts + default_seconds(o)))
         if hook or timed:
             extra_style, extra_events = build_overlay_layer(
-                hook, timed, cfg, W, final_total, float(cfg.get("overlays", {}).get("hook_seconds", 2.0)))
+                hook, timed, cfg, W, final_total,
+                # con gancho hablado, la tarjeta dura lo que dura esa frase (entre 1,5 y 3 s)
+                min(3.0, max(1.5, open_len / speed)) if opener else float(cfg.get("overlays", {}).get("hook_seconds", 2.0)))
             drawn = len(extra_events)
         ass_path.write_text(build_ass(words, cfg["captions"], W, H, extra_style, extra_events), encoding="utf-8")
 
     # 5. Grafo de filtros. Entrada con búsqueda rápida al inicio; los tramos se expresan relativos a `start`.
+    pieces = ([opener] if opener else []) + keep  # el gancho hablado va primero
+    start = min([start] + [a for a, _ in pieces])
+    end = max([end] + [b for _, b in pieces])
     inputs = ["-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(src)]
     parts, labels, a_parts, a_labels = [], [], [], []
-    for i, (a, b) in enumerate(keep):
+    for i, (a, b) in enumerate(pieces):
         ra, rb = a - start, b - start
         parts.append(f"[0:v]trim=start={ra:.3f}:end={rb:.3f},setpts=PTS-STARTPTS[v{i}]")
         if has_audio:
@@ -121,10 +140,10 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
         else:
             labels.append(f"[v{i}]")
     if has_audio:
-        parts.append(f"{''.join(labels)}concat=n={len(keep)}:v=1:a=1[vc0][ac]")
-        a_parts.append(f"{''.join(a_labels)}concat=n={len(keep)}:v=0:a=1[ac]")
+        parts.append(f"{''.join(labels)}concat=n={len(pieces)}:v=1:a=1[vc0][ac]")
+        a_parts.append(f"{''.join(a_labels)}concat=n={len(pieces)}:v=0:a=1[ac]")
     else:
-        parts.append(f"{''.join(labels)}concat=n={len(keep)}:v=1:a=0[vc0]")
+        parts.append(f"{''.join(labels)}concat=n={len(pieces)}:v=1:a=0[vc0]")
         inputs += ["-f", "lavfi", "-t", f"{final_total:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
         parts.append("[1:a]anull[ac]")
 
@@ -186,6 +205,6 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
                "-frames:v", "1", "-q:v", "3", str(thumb)], timeout=120)
     # ffmpeg corre como proceso hijo: el costo de CPU se aproxima por tiempo de reloj
     cpu = max(time.process_time() - t0, time.time() - wall0)
-    covered = sum(b - a for a, b in spans)
+    covered = sum(b - a for a, b in spans) + open_len
     return RenderResult(output, thumb, final_total, covered - total, crop, cpu, speed=speed, wpm=round(wpm, 1),
                         loudness=loudness, overlays_drawn=drawn)

@@ -15,9 +15,11 @@ Si quieres otro corte u otro título, pídelo en el mismo chat: no se vuelve a t
 
 ## Qué hace la edición (un solo video, listo para publicar)
 1. **Une los mejores tramos** de la grabación, en el orden original, en un único video de ≤ 60 s.
-2. **Gancho en pantalla de 2 s** desde el primer cuadro y **gráficos animados** (cifras, barras, listas, etiquetas)
-   sincronizados con lo que se dice. Los escribe el agente en `plan.json` (`hook_overlay`, `overlays`); el manual
-   está en `instructions/manual_ganchos_y_graficos.md`.
+2. **Gancho de ~2 s** (una afirmación fuerte sacada de cualquier parte de la grabación, dicha y escrita en pantalla),
+   que se corta y da paso al video «como si nada», más **gráficos animados** (cifras, barras, listas, etiquetas)
+   sincronizados con lo que se dice. Los escribe el agente en `plan.json` (`hook_clip`, `hook_overlay`, `overlays`); el manual
+   está en `instructions/manual_ganchos_y_graficos.md`. El programa rechaza un gancho que empiece con conectores
+   («ya que», «entonces»), saludos o dudas, y permite recortar palabra por palabra para dejarlo limpio.
 3. **Voz limpia:** filtro de viento, reducción de ruido (RNNoise con respaldo FFT), ecualización de claridad,
    nivelación adaptativa y volumen exacto de −14 LUFS en dos pasadas, aunque se grabe muy bajo.
 4. **Ritmo parejo:** mide las palabras por minuto reales y acelera hasta ~185 (tope 1,25×); si habla rápido no toca nada.

@@ -10,13 +10,19 @@ Tu trabajo es leer la transcripción completa de una grabación espontánea y de
 4. **Cómo armar el video.** Por defecto se produce **UN solo video** por grabación: se eligen los mejores tramos
    y se **unen en el orden original** (`ranges`), de modo que tenga gancho, desarrollo y cierre dentro de ~60 s.
    Solo se hacen varios videos si el usuario lo pide expresamente.
-5. **Qué se muestra en pantalla:** el gancho de los primeros 2 segundos y los gráficos (ver el manual de ganchos y
-   gráficos). Un video sin gancho en pantalla ni apoyo visual se considera incompleto.
+5. **Cuál es el gancho:** busca en TODA la transcripción la afirmación más fuerte (cifra, promesa cierta, error,
+   pregunta) y que se entienda sola. Va aparte, antes del video (`hook_clip`, ~2 s), sin conectores ni saludos al
+   inicio; recórtala por palabra si hace falta («Ya que en Chile…» → «En Chile…»). Después el cuerpo parte desde el
+   principio de la idea.
+6. **Qué se muestra en pantalla:** el gancho escrito (`hook_overlay`, dice lo mismo que el hablado) y los gráficos (ver
+   el manual de ganchos y gráficos). Un video sin gancho ni apoyo visual se considera incompleto.
 
 Reglas:
 - Basa la decisión en lo que la persona **dijo**, no en suposiciones.
-- No inventes frases ni cambies el sentido de lo dicho. Los tramos van en el orden original; unir tramos
-  no debe cambiar lo que la persona quiso decir.
+- No inventes frases ni cambies el sentido de lo dicho. Los tramos del cuerpo van en el orden original (el gancho es
+  la única frase fuera de orden); unir tramos no debe cambiar lo que la persona quiso decir.
+- Antes de entregar el plan, léete en voz alta la primera palabra del gancho y la del cuerpo: si es «ya», «entonces»,
+  «y», «pero», «o sea», «hola» (en el gancho), corrígela.
 - Prioriza densidad: quita saludos, repeticiones, muletillas, promoción y ideas a medio terminar.
 - No conviertas el contenido en publicidad: prioriza utilidad, opinión fundamentada y experiencia.
 - Si alguna frase quedó mal transcrita (nombres, cifras), evita mostrarla en gráficos y avisa en `reasoning`.

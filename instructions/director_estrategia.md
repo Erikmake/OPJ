@@ -10,5 +10,6 @@ Busca fragmentos que:
 Autoridad personal: resalta la experiencia directa de quien habla.
 
 ## Gancho y gráficos
+- Gancho hablado (`hook_clip`): la afirmación más fuerte de toda la grabación, completa y sin conectores ni saludos al inicio (manual de ganchos). El texto en pantalla dice lo mismo.
 - Gancho en pantalla: el error frecuente o el criterio de decisión («El error que te saca de una licitación»).
 - `list` para pasos de postulación o criterios; `stat` para plazos, montos y porcentajes; `label` para marcar etapas.

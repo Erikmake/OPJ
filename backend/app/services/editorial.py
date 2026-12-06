@@ -47,9 +47,60 @@ class ClipProposal:
     ranges: list[tuple[int, int]] = field(default_factory=list)
     hook_overlay: dict | None = None  # gancho en pantalla (primeros ~2 s): {text, kicker, highlight}
     overlays: list[dict] = field(default_factory=list)  # gráficos: stat | bars | list | label
+    # Palabras que se quitan al inicio y al final de cada tramo (mismo largo que `ranges`): (al_inicio, al_final).
+    trims: list[tuple[int, int]] = field(default_factory=list)
+    # Gancho hablado: una frase corta (~2 s) de cualquier parte de la grabación que se pone ANTES del video:
+    # {segment, drop_start_words, drop_end_words}. Después el video parte desde el principio de la idea.
+    hook_clip: dict | None = None
 
     def segment_ranges(self) -> list[tuple[int, int]]:
         return list(self.ranges) or [(self.first_segment, self.last_segment)]
+
+    def range_trims(self) -> list[tuple[int, int]]:
+        n = len(self.segment_ranges())
+        return list(self.trims)[:n] + [(0, 0)] * (n - len(self.trims))
+
+
+# ----------------------------------------------------------------------------- recorte por palabra y reglas del gancho
+# Palabras con las que NO puede empezar un gancho hablado: conectores, saludos, relleno y dudas.
+_HOOK_BAD_FIRST = {
+    "ya", "entonces", "y", "e", "pero", "porque", "pues", "o", "u", "así", "asi", "además", "ademas", "aunque", "también",
+    "tambien", "bueno", "buenos", "buenas", "hola", "eh", "este", "osea", "ahora", "luego", "después", "despues", "igual",
+    "claro", "bien", "ok", "okay", "como", "quizás", "quizas", "creo", "supongo", "sino", "mm", "mmm", "ah", "oh"}
+_HOOK_BAD_PAIRS = {("a", "ver"), ("tal", "vez"), ("por", "eso"), ("es", "que"), ("lo", "que"), ("la", "verdad")}
+# Palabras con las que no puede empezar el cuerpo del video (se permiten saludos): solo conectores y dudas.
+_BODY_BAD_FIRST = _HOOK_BAD_FIRST - {"hola", "buenos", "buenas", "bueno", "ok", "okay", "claro", "bien", "ah", "oh", "mm", "mmm"}
+
+
+def _norm_word(w: str) -> str:
+    return w.strip().strip(".,;:!?¡¿…\"'()«»-–—").lower()
+
+
+def trimmed_words(seg: Segment, drop_start: int, drop_end: int) -> list:
+    """Palabras del segmento después de quitar `drop_start` del inicio y `drop_end` del final."""
+    words = list(seg.words)
+    return words[drop_start:len(words) - drop_end if drop_end else None]
+
+
+def trimmed_bounds(seg: Segment, drop_start: int = 0, drop_end: int = 0) -> tuple[float, float]:
+    """Inicio y fin (segundos) del segmento sin las palabras recortadas; sin marcas por palabra, el segmento entero."""
+    kept = trimmed_words(seg, drop_start, drop_end)
+    if not seg.words or not kept:
+        return seg.start, seg.end
+    return kept[0].start, kept[-1].end
+
+
+def bad_start(words: list, *, hook: bool) -> str | None:
+    """Devuelve la palabra (o par) prohibida con la que empieza la frase, o None si empieza bien."""
+    if not words:
+        return None
+    first = _norm_word(words[0].word)
+    bad = _HOOK_BAD_FIRST if hook else _BODY_BAD_FIRST
+    if first in bad:
+        return first
+    if hook and len(words) > 1 and (first, _norm_word(words[1].word)) in _HOOK_BAD_PAIRS:
+        return f"{first} {_norm_word(words[1].word)}"
+    return None
 
 
 @dataclass
@@ -207,10 +258,18 @@ class _OverlayModel(BaseModel):
     bars: list[_BarModel] = []  # bars: hasta 4 barras
 
 
+class _HookClipModel(BaseModel):
+    segment: int  # segmento de donde sale la frase del gancho (puede ser de cualquier parte de la grabación)
+    drop_start_words: int = 0  # palabras que se quitan al inicio del segmento (p. ej. «Ya que»)
+    drop_end_words: int = 0  # palabras que se quitan al final
+
+
 class _ClipModel(BaseModel):
     first_segment: int
     last_segment: int
-    ranges: list[list[int]] = []  # varios tramos unidos en un solo video; vacío = [first_segment, last_segment]
+    # tramos del cuerpo del video, en orden: [primer, último] o [primer, último, quitar_al_inicio, quitar_al_final]
+    ranges: list[list[int]] = []
+    hook_clip: _HookClipModel | None = None
     hook_overlay: _HookModel
     overlays: list[_OverlayModel] = []
     hook: str
@@ -251,15 +310,23 @@ def system_prompt() -> str:
         "- `editorial_decision`: `publish` si hay al menos un video publicable, si no `discard` (y `clips` vacío).\n"
         f"- Por defecto produce **un solo clip** (máximo {cfg['max_clips_per_recording']}): ese clip une los mejores tramos "
         "de la grabación en su orden original.\n"
-        "- `ranges`: lista de tramos `[primer_segmento, último_segmento]` (inclusivos), en orden creciente y sin solaparse. "
-        "`first_segment` y `last_segment` son el primer y el último segmento de todo el clip.\n"
+        "- `ranges`: tramos del cuerpo `[primer_segmento, último_segmento]` (inclusivos), en orden creciente y sin solaparse. "
+        "Para recortar palabras usa `[primero, último, quitar_al_inicio, quitar_al_final]` (p. ej. `[4, 5, 2, 0]` quita «Ya que»). "
+        "`first_segment` y `last_segment` son el primer y el último segmento de todo el cuerpo.\n"
+        "- `hook_clip` (gancho hablado, obligatorio salvo que el cuerpo mismo abra con la afirmación fuerte): "
+        "`{\"segment\": N, \"drop_start_words\": a, \"drop_end_words\": b}`. Es una frase de 1–4 s (~2 s) de **cualquier parte** de la "
+        "grabación que se pone antes del video; después el cuerpo parte desde el principio de la idea, como si nada. "
+        "Debe ser una afirmación completa que se entienda sola. **Nunca empieza** con conectores (ya que, entonces, y, pero, "
+        "porque, o sea, así que), saludos (hola, buenos días), relleno (eh, a ver, bueno) ni dudas (creo que, quizás): "
+        "recórtalas con `drop_start_words`. No puede ser el mismo inicio del cuerpo.\n"
         f"- Duración: suma de los tramos idealmente entre {cfg['target_min']} y {int(cfg['max_duration'] * max_speed)} s de "
         f"material (el programa acelera hasta {max_speed}×, así el video final queda entre {cfg['target_min']} y "
         f"{cfg['max_duration']} s). Nunca más de {int(cfg['max_duration'] * max_speed)} s de material, mínimo {cfg['min_duration']} s.\n"
-        "- `hook_overlay` es **obligatorio**: el gancho en pantalla de los primeros 2 s (`text` de ~7 palabras, `highlight`, `kicker`).\n"
+        "- `hook_overlay` es **obligatorio**: el gancho en pantalla de los primeros 2 s (`text` de ~7 palabras, `highlight`, `kicker`) "
+        "y debe decir lo mismo que el gancho hablado.\n"
         "- `overlays`: 3–6 gráficos (`stat`, `bars`, `list`, `label`) con `at_segment` dentro de los tramos elegidos. "
         "Solo cifras que la persona dijo.\n"
-        "- `hook` debe ser una frase literal (o casi literal) del primer segmento del clip.\n"
+        "- `hook` es la frase literal del gancho hablado (la del `hook_clip`, ya recortada).\n"
         "- `hook_type`: pregunta | error_comun | cifra | historia | opinion | afirmacion.\n"
         "- `narrative_structure`: problema_solucion | historia | lista | opinion | explicacion.\n"
         "- Títulos, descripciones y hashtags en español, siguiendo el manual de voz; adapta el tono a cada plataforma."
@@ -274,13 +341,15 @@ def format_segments(segments: list[Segment], duration: float) -> str:
 def _to_plan(p: _PlanModel, provider: str, usage: dict) -> EditorialPlan:
     clips = []
     for c in p.clips:
-        ranges = [(int(r[0]), int(r[1])) for r in c.ranges if len(r) == 2]
+        ranges = [(int(r[0]), int(r[1])) for r in c.ranges if len(r) in (2, 4)]
+        trims = [(int(r[2]), int(r[3])) if len(r) == 4 else (0, 0) for r in c.ranges if len(r) in (2, 4)]
         first, last = (ranges[0][0], ranges[-1][1]) if ranges else (c.first_segment, c.last_segment)
         clips.append(ClipProposal(
             first, last, c.hook, c.topic, c.hook_type, c.narrative_structure, c.reasoning,
             {"tiktok": PlatformCopy(**c.tiktok.model_dump()), "instagram": PlatformCopy(**c.instagram.model_dump())},
             ranges=ranges, hook_overlay=c.hook_overlay.model_dump(),
-            overlays=[o.model_dump() for o in c.overlays],
+            overlays=[o.model_dump() for o in c.overlays], trims=trims,
+            hook_clip=c.hook_clip.model_dump() if c.hook_clip else None,
         ))
     director = p.director if p.director in director_names() else "observador"
     return EditorialPlan(director, p.subject, p.central_idea, p.target_audience, p.hook,
@@ -332,19 +401,65 @@ class PlanFileError(ValueError):
     pass
 
 
-def validate_clip_models(clips: list[_ClipModel], n_segments: int) -> None:
+def _check_hook_words(k: int, where: str, words: list, *, hook: bool) -> None:
+    bad = bad_start(words, hook=hook)
+    if bad:
+        shown = " ".join(w.word for w in words[:6])
+        raise PlanFileError(
+            f"Clip {k}: {where} empieza con «{bad}» («{shown}…»). Un gancho empieza con una afirmación completa "
+            "(lugar, cifra o sujeto + verbo), nunca con conectores, saludos ni dudas. Quita esas palabras con "
+            "`drop_start_words` o elige otra frase.")
+
+
+def validate_clip_models(clips: list[_ClipModel], n_segments: int, segments: list[Segment] | None = None) -> None:
     """Errores claros (en español) para que el agente corrija el plan y repita."""
     last_index = n_segments - 1
     for k, c in enumerate(clips, 1):
-        ranges = [tuple(r) for r in c.ranges] if c.ranges else [(c.first_segment, c.last_segment)]
+        raw = c.ranges if c.ranges else [[c.first_segment, c.last_segment]]
+        for r in raw:
+            if len(r) not in (2, 4):
+                raise PlanFileError(f"Clip {k}: cada tramo es [primero, último] o [primero, último, quitar_al_inicio, quitar_al_final]: {r}")
+        ranges = [(r[0], r[1]) for r in raw]
         for r in ranges:
-            if len(r) != 2 or not (0 <= r[0] <= r[1] <= last_index):
+            if not (0 <= r[0] <= r[1] <= last_index):
                 raise PlanFileError(f"Clip {k}: rango de segmentos fuera de la transcripción (0–{last_index}): {list(r)}")
         for a, b in zip(ranges, ranges[1:]):
             if b[0] <= a[1]:
                 raise PlanFileError(f"Clip {k}: los tramos deben ir en el orden original y sin solaparse: {list(a)} → {list(b)}")
         if not c.hook_overlay.text.strip():
             raise PlanFileError(f"Clip {k}: falta `hook_overlay.text`, el gancho de los primeros 2 segundos")
+        if segments is not None:
+            for r in raw:
+                ds, de = (r[2], r[3]) if len(r) == 4 else (0, 0)
+                if min(ds, de) < 0:
+                    raise PlanFileError(f"Clip {k}: las palabras a quitar del tramo {r[:2]} no pueden ser negativas")
+                first_seg, last_seg = segments[r[0]], segments[r[1]]
+                if (ds or de) and (ds >= len(first_seg.words) or (r[0] == r[1] and ds + de >= len(first_seg.words))
+                                   or de >= len(last_seg.words)):
+                    raise PlanFileError(f"Clip {k}: quitas más palabras de las que tiene el segmento en el tramo {r}")
+            ds0 = raw[0][2] if len(raw[0]) == 4 else 0
+            body_words = trimmed_words(segments[raw[0][0]], ds0, 0)
+            _check_hook_words(k, "el cuerpo del video (primer tramo)", body_words, hook=c.hook_clip is None)
+            if c.hook_clip is not None:
+                hc = c.hook_clip
+                if not (0 <= hc.segment <= last_index):
+                    raise PlanFileError(f"Clip {k}: `hook_clip.segment` fuera de la transcripción (0–{last_index}): {hc.segment}")
+                hseg = segments[hc.segment]
+                if min(hc.drop_start_words, hc.drop_end_words) < 0 or (
+                        (hc.drop_start_words or hc.drop_end_words)
+                        and hc.drop_start_words + hc.drop_end_words >= len(hseg.words)):
+                    raise PlanFileError(f"Clip {k}: `hook_clip` quita más palabras de las que tiene el segmento {hc.segment}")
+                hwords = trimmed_words(hseg, hc.drop_start_words, hc.drop_end_words)
+                _check_hook_words(k, f"el gancho hablado (segmento {hc.segment})", hwords, hook=True)
+                a, b = trimmed_bounds(hseg, hc.drop_start_words, hc.drop_end_words)
+                if not (1.0 <= b - a <= 4.0):
+                    raise PlanFileError(
+                        f"Clip {k}: el gancho hablado dura {b - a:.1f} s; debe durar entre 1 y 4 s (idealmente ~2). "
+                        "Elige una frase más corta o quita palabras con `drop_start_words` / `drop_end_words`.")
+                if hc.segment == raw[0][0] and hc.drop_start_words == ds0:
+                    raise PlanFileError(
+                        f"Clip {k}: el gancho hablado es el mismo inicio del cuerpo y se repetiría pegado. "
+                        "Saca el gancho de otra parte de la grabación (la frase más fuerte) o no uses `hook_clip`.")
         inside = {i for a, b in ranges for i in range(a, b + 1)}
         for o in c.overlays:
             if o.type not in ("stat", "bars", "list", "label"):
@@ -374,7 +489,7 @@ class PlanFileEditorial:
             raise PlanFileError(f"No existe el plan {self.path}") from exc
         except ValidationError as exc:
             raise PlanFileError(f"El plan {self.path} no tiene el formato esperado: {exc}") from exc
-        validate_clip_models(p.clips, len(segments))
+        validate_clip_models(p.clips, len(segments), segments)
         return _to_plan(p, self.name, {})
 
 
@@ -385,6 +500,7 @@ def plan_template() -> dict:
         "director": director_names()[0], "subject": "…", "central_idea": "…", "target_audience": "…", "hook": "…",
         "editorial_decision": "publish", "reasoning": "…",
         "clips": [{"first_segment": 3, "last_segment": 20, "ranges": [[3, 8], [14, 20]],
+                   "hook_clip": {"segment": 17, "drop_start_words": 0, "drop_end_words": 0},
                    "hook_overlay": {"kicker": "…", "text": "…", "highlight": "…"},
                    "overlays": [
                        {"type": "stat", "at_segment": 5, "seconds": 3, "value": "1.000", "label": "propiedades al mes"},

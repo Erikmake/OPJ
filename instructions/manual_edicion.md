@@ -2,13 +2,15 @@
 
 1. **Un solo video:** por defecto cada grabación produce un único video con los mejores tramos unidos en orden
    (`ranges`). Gancho → desarrollo → cierre. Solo se hacen varios videos si el usuario lo pide.
-2. **Gancho primero:** el video empieza en la frase más fuerte de la idea, no en el saludo, y lleva un **gancho en
-   pantalla de 2 segundos** (`hook_overlay`).
+2. **Gancho primero:** el video abre con un **gancho de ~2 s** (`hook_clip` hablado + `hook_overlay` en pantalla): una
+   afirmación completa, la frase más fuerte de toda la grabación, dicha por la persona. Se corta ahí y el video parte
+   desde el principio de la idea como si nada. Nunca empieza con conectores («Ya que…», «Entonces…»), saludos ni dudas.
+   Se puede recortar palabra por palabra (`[a, b, quitar_inicio, quitar_final]`) para dejar la afirmación limpia.
 3. **Idea completa:** el video termina cuando la idea se cierra. Nunca cortar una explicación a la mitad.
 4. **Duración final:** objetivo 40–60 s, nunca más de 60 s. Como el programa acelera hasta 1,25×, puedes elegir hasta
    ~70 s de material. Mínimo 12 s.
-5. **Sin inventar:** solo se usan frases realmente dichas; el orden es el original, nunca reordenado para cambiar el
-   sentido. Los gráficos solo muestran cifras que se dijeron.
+5. **Sin inventar:** solo se usan frases realmente dichas; el cuerpo va en el orden original (la única frase fuera de
+   orden es el gancho, que se repite luego en su sitio) y nunca se reordena para cambiar el sentido. Los gráficos solo muestran cifras que se dijeron.
 6. **Gráficos:** 3–6 apoyos visuales (cifras `stat`, barras `bars`, listas `list`, etiquetas `label`) sincronizados
    con lo que se dice. Ver el manual de ganchos y gráficos.
 7. **Silencios:** se recortan pausas largas (> 0,6 s) dejando un respiro natural.
