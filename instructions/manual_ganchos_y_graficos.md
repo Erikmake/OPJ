@@ -20,6 +20,30 @@ un verbo de mando («Mira esto…», «Olvida…»), una pregunta directa («¿S
 (hola, buenos días, bueno, eh, a ver), dudas (creo que, quizás, tal vez) y referencias a algo anterior («eso», «lo que te decía»).
 El programa rechaza el plan si el gancho hablado empieza con una de estas palabras.
 
+## 1b. Cómo elegir el mejor gancho (candidatos + lista de revisión)
+Un gancho elegido sin comparar suele ser una apuesta. Antes de fijar `hook_clip`, **separa 3–5 frases candidatas** de toda la
+grabación (todas dichas por la persona, nunca inventadas), de **tipos distintos**, y quédate con la que mejor cumpla la lista.
+No escribas el análisis largo: deja en `reasoning` solo la elegida y por qué le ganó a las otras.
+
+Tipos de gancho que calzan con la regla de «afirmación completa y segura»:
+- **Cifra o resultado primero:** «Mil propiedades se rematan al mes en Chile.» (lo concreto va al inicio)
+- **Consecuencia o costo:** «Cada mes se pierde plata por no revisar esto.»
+- **Contra la creencia común:** «Rematar no es solo para abogados.»
+- **Error con cifra:** «Perdí 5 millones por no mirar el estado de la propiedad.» (solo si lo dijo la persona)
+- **Pregunta directa y concreta:** «¿Sabías que una pyme pierde plata vendiendo más?»
+No sirven aquí los ganchos que **ocultan** la idea («te voy a contar algo…», «no vas a creer lo que pasó»): dejan la frase a medias
+y la regla es que se entienda sola.
+
+Lista de revisión (si falla una de las tres primeras, descarta la frase):
+1. **Se dice en ~2 s** (lee la frase en voz alta: si se traba o pasa de ~12 palabras, recórtala con `drop_start_words`/`drop_end_words`).
+2. **Parte con el resultado, la cifra o el riesgo**, no con contexto ni preámbulo.
+3. **Es concreta:** tiene un sustantivo específico, una cifra o algo en juego. «Hay muchas oportunidades» no sirve.
+4. Deja una pregunta que el cuerpo del video responde (por qué, cómo, cuánto).
+5. **Se entiende sin sonido:** el `hook_overlay` escrito basta para saber de qué trata el video.
+6. **El video cumple lo que el gancho promete** (nada de gancho que el cuerpo no paga).
+7. No suena a exageración ni promete dinero fácil.
+8. Es distinta de las otras candidatas (otro tipo), no una versión reescrita de la misma.
+
 ## 2. El gancho hablado (`hook_clip`, obligatorio)
 El gancho es **un fragmento aparte, de ~2 s (entre 1 y 4), que se pone ANTES del video**. Se corta ahí, y después el
 video **parte desde el principio de la idea, como si nada**. Más adelante en el video aparece de nuevo esa misma
@@ -100,6 +124,18 @@ lugar, una foto del bien, una captura del dato. No siempre habrá imágenes ni a
 ### Animaciones que crea el programa (sin subir nada)
 `counter` y `bars` animan la cifra o la barra; `compare` aparece en dos tiempos con «VS»; `list` muestra los puntos uno a uno;
 `stat` y `label` entran con zoom. Alterna tipos para dar variedad: un video de ~50 s suele llevar 3–6 apoyos distintos.
+
+## 3b. Retención: que el video no se «apague» a la mitad
+- **Un cambio visual cada ~4–6 s**: un gráfico, una etiqueta, una imagen o un cambio de tipo de gráfico. Si pasan más de ~8 s
+  seguidos solo con la cara y los subtítulos, agrega un apoyo (siempre que haya algo dicho que lo justifique).
+- **El video debe subir, no estancarse:** ordena los tramos para que cada idea agregue algo nuevo (una cifra, un ejemplo, una
+  consecuencia). A mitad del video conviene un tramo con giro («pero», «ojo con esto», un dato que cambia la lectura).
+  Sin cambiar el orden original: elige qué tramos entran, no los reordenes.
+- **Cierre del bucle:** termina en la idea que responde al gancho (lo que prometió). Si calza, que la última frase retome el
+  tema del gancho. El cierre es **una sola invitación** (guardar, comentar o seguir), no tres.
+- **Zonas seguras:** arriba (~10 %) y abajo (~20 %) y el costado derecho los usa la interfaz de TikTok/Instagram; el programa
+  ya deja subtítulos y gráficos fuera de esas zonas. Los textos del gancho son de 3–7 palabras.
+- Un video, una idea: si aparece una segunda idea distinta, queda para otro video.
 
 ## 4. Lo que NO decides tú (lo hace el programa)
 Limpieza de ruido y viento, volumen (−14 LUFS), velocidad (se acelera hasta ~185 palabras por minuto, máx. 1,25×),
