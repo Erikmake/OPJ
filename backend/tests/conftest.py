@@ -110,3 +110,13 @@ def make_video(path: Path, duration: float = 40.0, size: str = "1280x720", silen
 @pytest.fixture(scope="session")
 def sample_video(tmp_path_factory) -> Path:
     return make_video(tmp_path_factory.mktemp("media") / "grabacion.mp4")
+
+
+@pytest.fixture(autouse=True)
+def _ass_engine_by_default():
+    """Las pruebas usan los gráficos ASS (rápidos y sin Node); test_remotion.py activa Remotion donde lo necesita."""
+    cfg = config.video_config()
+    old = cfg.get("style", {}).get("engine")
+    cfg.setdefault("style", {})["engine"] = "ass"
+    yield
+    cfg["style"]["engine"] = old

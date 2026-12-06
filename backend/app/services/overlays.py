@@ -441,6 +441,18 @@ def overlay_window(o: TimedOverlay, hook_end: float, gap: float, total: float) -
     return (start, end) if end - start >= 0.8 else None
 
 
+def _windows(hook: dict | None, timed: list[TimedOverlay], ov_cfg: dict, total: float, hook_seconds: float):
+    """(fin del gancho, [(especificación, inicio, fin)]) de los gráficos que sí caben. Lo comparten ASS y Remotion."""
+    gap = float(ov_cfg.get("gap_after_hook", 0.25))
+    hook_end = min(hook_seconds, total) if hook and ov_cfg.get("enabled", True) else 0.0
+    wins = []
+    for o in sorted(timed, key=lambda t: t.start):
+        win = overlay_window(o, hook_end, gap, total)
+        if win is not None and o.spec.get("type") in _BUILDERS:
+            wins.append((o.spec, *win))
+    return hook_end, wins
+
+
 def build_overlay_layer(hook: dict | None, timed: list[TimedOverlay], cfg: dict, width: int, total: float,
                         hook_seconds: float, cards: list[tuple[dict, float, float]] | None = None,
                         height: int = 1920) -> tuple[str, list[str]]:
@@ -453,14 +465,80 @@ def build_overlay_layer(hook: dict | None, timed: list[TimedOverlay], cfg: dict,
     events: list[str] = []
     for card, c_start, c_end in cards or []:
         events += card_events(card, cfg, width, height, p, c_start, min(c_end, total))
-    gap = float(ov_cfg.get("gap_after_hook", 0.25))
-    hook_end = 0.0
-    if hook and ov_cfg.get("enabled", True):
-        hook_end = min(hook_seconds, total)
+    hook_end, wins = _windows(hook, timed, ov_cfg, total, hook_seconds)
+    if hook_end:
         events += hook_events(hook, cfg, width, p, hook_end)
-    for o in sorted(timed, key=lambda t: t.start):
-        win = overlay_window(o, hook_end, gap, total)
-        if win is None or o.spec.get("type") not in _BUILDERS:
-            continue
-        events += _BUILDERS[o.spec["type"]](TimedOverlay(o.spec, *win), cfg, width, p)
+    for spec, w_start, w_end in wins:
+        events += _BUILDERS[spec["type"]](TimedOverlay(spec, w_start, w_end), cfg, width, p)
     return style, events
+
+
+# ----------------------------------------------------------------------------- escena para Remotion
+def _scene_item(spec: dict, start: float, end: float, zone_y: int) -> dict | None:
+    """Datos limpios de un gráfico para Remotion (los mismos que validan los constructores ASS). None si no sirve."""
+    kind = spec.get("type")
+    item: dict = {"type": kind, "start": round(start, 3), "end": round(end, 3)}
+    if kind == "stat":
+        if not str(spec.get("value", "")).strip():
+            return None
+        item.update(value=str(spec["value"]), label=str(spec.get("label", "")))
+    elif kind == "counter":
+        parsed = parse_number(spec.get("value", ""))
+        if parsed is None:
+            return None
+        item.update(target=parsed[0], decimals=parsed[1], prefix=str(spec.get("prefix", "")),
+                    suffix=str(spec.get("suffix", "")), label=str(spec.get("label", "")))
+    elif kind == "bars":
+        rows = [i for i in (spec.get("bars") or spec.get("items") or []) if isinstance(i, dict)][:MAX_ITEMS]
+        if not rows:
+            return None
+        item.update(title=str(spec.get("title", "")), bars=[
+            {"label": str(r.get("label", "")), "value": max(0.0, float(r.get("value", 0) or 0)),
+             "display": str(r.get("display") or r.get("value", ""))} for r in rows])
+    elif kind == "list":
+        rows = [str(i) for i in (spec.get("items") or [])][:MAX_ITEMS]
+        if not rows:
+            return None
+        item.update(title=str(spec.get("title", "")), items=rows)
+    elif kind == "label":
+        if not str(spec.get("text", "")).strip():
+            return None
+        item["text"] = str(spec["text"])
+    elif kind == "compare":
+        sides = [spec.get("left") or {}, spec.get("right") or {}]
+        if not all(str(sd.get("value", "")).strip() for sd in sides):
+            return None
+        item.update(title=str(spec.get("title", "")),
+                    left={"value": str(sides[0]["value"]), "label": str(sides[0].get("label", ""))},
+                    right={"value": str(sides[1]["value"]), "label": str(sides[1].get("label", ""))})
+    elif kind == "image":
+        if not str(spec.get("text", "")).strip():
+            return None  # sin pie de foto la imagen la compone FFmpeg y Remotion no dibuja nada
+        card = spec.get("mode") == "card"
+        item.update(text=str(spec["text"]), mode="card" if card else "fullscreen",
+                    top=zone_y + (IMAGE_CARD_H + 46 if card else 0))
+    else:
+        return None
+    return item
+
+
+def build_overlay_scene(hook: dict | None, timed: list[TimedOverlay], cfg: dict, total: float, hook_seconds: float,
+                        cards: list[tuple[dict, float, float]] | None = None) -> dict:
+    """Lo mismo que `build_overlay_layer` pero como datos (JSON) para dibujar con Remotion."""
+    ov_cfg = cfg.get("overlays", {})
+    zone_y = int(ov_cfg.get("zone_y", 300))
+    hook_end, wins = _windows(hook, timed, ov_cfg, total, hook_seconds)
+    scene: dict = {"hook": None, "items": [], "cards": [], "zoneY": zone_y, "imageCardH": IMAGE_CARD_H}
+    if hook_end and (hook.get("text") or "").strip():
+        scene["hook"] = {"kicker": (hook.get("kicker") or "").strip(), "text": hook["text"].strip(),
+                         "highlight": (hook.get("highlight") or "").strip(), "seconds": round(hook_end, 3)}
+    for spec, w_start, w_end in wins:
+        it = _scene_item(spec, w_start, w_end, zone_y)
+        if it:
+            scene["items"].append(it)
+    for card, c_start, c_end in cards or []:
+        if (card.get("text") or card.get("kicker") or "").strip():
+            scene["cards"].append({"kicker": (card.get("kicker") or "").strip(), "text": (card.get("text") or "").strip(),
+                                   "highlight": (card.get("highlight") or "").strip(),
+                                   "start": round(c_start, 3), "end": round(min(c_end, total), 3)})
+    return scene

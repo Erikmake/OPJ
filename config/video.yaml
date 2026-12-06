@@ -62,6 +62,13 @@ overlays:
   card_alpha: "&H30&"
   bar_bg_color: "&H00604A3A"
 
+# Motor de subtítulos, gancho y gráficos: "remotion" (animados, tipografía real; necesita Node, ver remotion/) o "ass"
+# (el de siempre, sin dependencias). Si Remotion no está instalado o falla, se usa ass automáticamente.
+style:
+  engine: remotion
+  captions_bottom: 430     # px desde abajo hasta los subtítulos de Remotion
+  captions_uppercase: true
+
 captions:
   enabled: true
   font: "DejaVu Sans"

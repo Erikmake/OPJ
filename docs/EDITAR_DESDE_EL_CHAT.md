@@ -42,6 +42,14 @@ migraciones) y `python -m app.cli doctor` lo verifica. En las sesiones de la nub
 Para que quede en la imagen del entorno, también puedes pegar `bash scripts/setup_editor.sh --quiet` como script de
 preparación del entorno en la configuración de Claude Code.
 
+## Estilo visual: Remotion (gráficos y subtítulos animados)
+Subtítulos palabra por palabra, gancho con la cifra marcada y gráficos (cifra, conteo, barras, lista, etiqueta,
+comparación, tarjetas) los dibuja **Remotion** (`remotion/`, React + Chromium) como un video transparente (VP9, ~1 MB por
+8 s) que FFmpeg pega sobre el video. Tipografía Montserrat. `config/video.yaml → style.engine`: `remotion` (por defecto) o
+`ass` (el sencillo de siempre, sin Node). Si Remotion no está instalado o falla, se usa `ass` solo. Costo: ~4 s de
+render por cada segundo de video (un video de 45 s ≈ 3 min). Licencia de Remotion: revisar https://www.remotion.dev/license
+antes de uso comercial. Vista previa de todos los gráficos: `cd remotion && node render.mjs props.json capa.webm`.
+
 ## Qué pasa por dentro
 ```bash
 bash scripts/setup_editor.sh
