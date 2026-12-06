@@ -14,6 +14,8 @@ Tu trabajo es leer la transcripción completa de una grabación espontánea y de
    pregunta) y que se entienda sola. Va aparte, antes del video (`hook_clip`, ~2 s), sin conectores ni saludos al
    inicio; recórtala por palabra si hace falta («Ya que en Chile…» → «En Chile…»). Después el cuerpo parte desde el
    principio de la idea.
+   Si la persona subió audios aparte (lista «Materiales subidos»), puedes usarlos de gancho (`audios` con `at_segment: null`)
+   o para tramos sin cara; mientras suenan, la cara no sale (tarjeta o imagen a pantalla completa).
 6. **Qué se muestra en pantalla:** el gancho escrito (`hook_overlay`, dice lo mismo que el hablado) y los gráficos (ver
    el manual de ganchos y gráficos). Un video sin gancho ni apoyo visual se considera incompleto.
 

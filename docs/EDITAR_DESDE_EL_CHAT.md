@@ -20,10 +20,14 @@ Si quieres otro corte u otro título, pídelo en el mismo chat: no se vuelve a t
    sincronizados con lo que se dice. Los escribe el agente en `plan.json` (`hook_clip`, `hook_overlay`, `overlays`); el manual
    está en `instructions/manual_ganchos_y_graficos.md`. El programa rechaza un gancho que empiece con conectores
    («ya que», «entonces»), saludos o dudas, y permite recortar palabra por palabra para dejarlo limpio.
-3. **Voz limpia:** filtro de viento, reducción de ruido (RNNoise con respaldo FFT), ecualización de claridad,
+3. **Audios grabados aparte (opcional):** puedes subir audios sueltos con tu voz (el gancho, frases para tramos sin cara) y
+   imágenes. Se transcriben solos, se limpian con la misma cadena de voz y el plan los coloca (`audios`) con una tarjeta o imagen
+   a pantalla completa: mientras suenan no sale tu cara, así no hay labios desincronizados. El agente puede escribirte antes
+   un **libreto** (`libreto.md`) con las frases exactas que debes grabar. Se usan con `--material trabajo/<nombre>/materiales`.
+4. **Voz limpia:** filtro de viento, reducción de ruido (RNNoise con respaldo FFT), ecualización de claridad,
    nivelación adaptativa y volumen exacto de −14 LUFS en dos pasadas, aunque se grabe muy bajo.
-4. **Ritmo parejo:** mide las palabras por minuto reales y acelera hasta ~185 (tope 1,25×); si habla rápido no toca nada.
-5. Recorta silencios, encuadra 9:16, subtitula con palabra resaltada y revisa la calidad.
+5. **Ritmo parejo:** mide las palabras por minuto reales y acelera hasta ~185 (tope 1,25×); si habla rápido no toca nada.
+6. Recorta silencios, encuadra 9:16, subtitula con palabra resaltada y revisa la calidad.
 
 Los parámetros (objetivo de palabras por minuto, tope de velocidad, limpieza, colores del gancho) están en
 `config/video.yaml`, secciones `audio`, `speed` y `overlays`.

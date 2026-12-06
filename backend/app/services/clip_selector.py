@@ -2,7 +2,8 @@
 
 Un video puede unir varios tramos (`ranges`) del original, siempre en el orden en que se dijeron. Cada tramo puede
 perder palabras al inicio o al final (p. ej. «Ya que»). Además puede llevar un gancho hablado (`hook_clip`): una frase
-corta de cualquier parte de la grabación que se pone antes del video.
+corta de cualquier parte de la grabación que se pone antes del video. También acepta audios grabados aparte
+(`inserts`), que se cuentan en la duración.
 """
 from __future__ import annotations
 
@@ -25,6 +26,8 @@ class ClipCut:
     spans: list[tuple[float, float]] = field(default_factory=list)  # los mismos tramos, en segundos del original
     opener: tuple[float, float] | None = None  # gancho hablado (segundos del original), va antes del cuerpo
     opener_segment: int | None = None
+    # audios grabados aparte: [{file, before_range (None = abre el video), card}]
+    inserts: list[dict] = field(default_factory=list)
 
     def segment_indices(self) -> list[int]:
         return [i for a, b in self.ranges for i in range(a, b + 1)]
@@ -49,7 +52,8 @@ def _opener(p: ClipProposal, segments: list[Segment], duration: float) -> tuple[
     return (max(0.0, a - 0.04), min(duration, b + 0.12)), idx
 
 
-def validate_proposals(proposals: list[ClipProposal], segments: list[Segment], duration: float) -> list[ClipCut]:
+def validate_proposals(proposals: list[ClipProposal], segments: list[Segment], duration: float,
+                       library=None) -> list[ClipCut]:
     cfg = video_config()
     cc = cfg["clips"]
     pad = float(cc.get("pad_seconds", 0.15))
@@ -69,9 +73,24 @@ def validate_proposals(proposals: list[ClipProposal], segments: list[Segment], d
         trims = [t for _, t in pairs]
         opener, opener_idx = _opener(p, segments, duration)
         extra = (opener[1] - opener[0]) if opener else 0.0
+        audios = [a for a in p.audios if library is not None and a.get("file") in library.audios]
+
+        def inserts() -> list[dict]:
+            """Audios aparte con su posición actual; los que pierden su tramo (recortado) se descartan."""
+            out = []
+            for a in audios:
+                seg = a.get("at_segment")
+                if seg is None:
+                    out.append({"file": a["file"], "before_range": None, "card": a.get("card") or {}})
+                else:
+                    idx = next((i for i, (ra, _) in enumerate(ranges) if ra == seg), None)
+                    if idx is not None:
+                        out.append({"file": a["file"], "before_range": idx, "card": a.get("card") or {}})
+            return out
 
         def total() -> float:
-            return sum(b - a for a, b in _spans(segments, ranges, trims)) + extra
+            return (sum(b - a for a, b in _spans(segments, ranges, trims)) + extra
+                    + sum(library.audios[i["file"]].duration for i in inserts()))
 
         # Si excede el máximo, se quitan segmentos del final (nunca se corta una frase a la mitad)
         while ranges and total() > limit:
@@ -96,7 +115,7 @@ def validate_proposals(proposals: list[ClipProposal], segments: list[Segment], d
                 spans[i - 1], spans[i] = (spans[i - 1][0], mid), (mid, spans[i][1])
         text = " ".join(s.text.strip() for a, b in ranges for s in segments[a:b + 1])
         cuts.append(ClipCut(p, ranges[0][0], ranges[-1][1], spans[0][0], spans[-1][1], text, ranges, spans,
-                            opener, opener_idx))
+                            opener, opener_idx, inserts()))
         used += ranges
         if len(cuts) >= cc["max_clips_per_recording"]:
             break

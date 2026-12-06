@@ -48,6 +48,17 @@ idea, ahora explicada: eso es normal y es lo que mantiene a la gente viendo.
 - Nunca inventes: la cifra o la idea debe estar en lo que la persona dijo dentro de los tramos elegidos.
 - Redacta el texto como afirmación (sujeto + verbo + cifra), nunca con conectores («Ya que…», «Entonces…»).
 
+## 2d. Audios grabados aparte (`audios`)
+La persona puede subir audios sueltos (con su propia voz) para el gancho o para tramos donde su cara no sale.
+- **Gancho en audio:** `{"file": "gancho.m4a", "at_segment": null, "card": {"image": "mapa.jpg"}}`. Abre el video: se oye el audio
+  mientras se ve la imagen (o un fondo oscuro) con el texto del `hook_overlay` a pantalla completa. Reemplaza a `hook_clip`.
+  Mismas reglas de inicio: afirmación completa, nunca con conectores, saludos ni dudas; dura entre 1 y 6 s (ideal 2–3 s).
+- **Audio en el cuerpo:** `{"file": "parte1.m4a", "at_segment": N, "card": {"kicker": "…", "text": "…", "image": "…"}}` suena justo
+  antes del tramo de `ranges` que empieza en el segmento N. Úsalo para una cifra corregida, una frase que no se grabó con cámara o
+  cuando conviene mostrar un mapa, una lista o un gráfico en vez de la cara.
+- **Regla de oro:** si el audio no es el original del video, **la cara no sale**: siempre hay `card.text` y/o `card.image`.
+- Solo hechos y cifras que la persona confirmó. Si le escribes el libreto, cada frase debe ser algo que ella diría y respaldaría.
+
 ## 2c. Continuidad: del gancho al cuerpo
 - Tras el gancho, el video **no lo menciona ni se disculpa**: sigue con la idea desde el principio, en orden original.
 - El primer gráfico (`overlay`) espera un instante después de la tarjeta del gancho; no los pongas pegados (≥ 2,5 s).

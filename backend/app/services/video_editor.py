@@ -11,7 +11,8 @@ from pathlib import Path
 
 from app.config import REPO_ROOT, video_config
 from app.services import audio_enhance, media
-from app.services.captions import build_ass, build_timeline, map_time, remap_words
+from app.services.captions import Interval, build_ass, build_timeline, map_time, remap_words
+from app.services.material import AudioInsert
 from app.services.framing import Crop, compute_crop
 from app.services.overlays import TimedOverlay, build_overlay_layer, default_seconds
 from app.services.transcription import Segment, Word
@@ -59,10 +60,11 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
                 segments: list[Segment], workdir: Path, name: str, *,
                 spans: list[tuple[float, float]] | None = None, hook: dict | None = None,
                 overlays: list[dict] | None = None, opener: tuple[float, float] | None = None,
-                opener_segments: list[Segment] | None = None) -> RenderResult:
+                opener_segments: list[Segment] | None = None, inserts: list[AudioInsert] | None = None) -> RenderResult:
     """Renderiza un video. `spans` son los tramos del original (segundos) que se unen en orden; sin ellos se usa
     [start, end]. `segments` deben ser solo los de esos tramos. `overlays` traen `at` (segundos del original).
-    `opener` es el gancho hablado: una frase corta del original (de cualquier parte) que va antes del cuerpo."""
+    `opener` es el gancho hablado: una frase corta del original (de cualquier parte) que va antes del cuerpo.
+    `inserts` son audios grabados aparte: suenan con una tarjeta (imagen o texto) y no se ve la cara."""
     cfg = video_config()
     out_cfg = cfg["output"]
     W, H, fps = int(out_cfg["width"]), int(out_cfg["height"]), int(out_cfg["fps"])
@@ -72,26 +74,55 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
     spans = spans or [(start, end)]
     has_audio = bool(probe.audio_codec)
 
-    # 1. Tramos conservados (sin silencios largos), unidos en orden
-    keep: list[tuple[float, float]] = []
-    for a, b in spans:
-        keep += keep_intervals(src, a, b, cfg.get("silence", {})) if has_audio else [(a, b)]
-    open_len = (opener[1] - opener[0]) if opener else 0.0
-    timeline = build_timeline(keep, offset=open_len)
-    total = sum(b - a for a, b in keep) + open_len
+    inserts = list(inserts or [])
+    if inserts and not has_audio:
+        raise ValueError("Los audios aparte necesitan un video con audio")
+    sil_cfg = cfg.get("silence", {})
+
+    # 1. Piezas del video final, en orden: audios que abren el video, gancho hablado, y el cuerpo con sus audios aparte.
+    #    Cada pieza es: "face" (tu cara con tu audio), "opener" (gancho hablado) o "card" (audio aparte con tarjeta).
+    pieces: list[dict] = []
+
+    def add_cards(before: int | None) -> None:
+        for ins in inserts:
+            if ins.before_range == before:
+                # los audios grabados aparte se aprietan un poco más: sin aire al inicio ni al final
+                ks = keep_intervals(ins.clip.path, 0.0, ins.clip.duration, {**sil_cfg, "min_silence": 0.35})
+                pieces.append({"kind": "card", "ins": ins, "keep": ks, "len": sum(y - x for x, y in ks)})
+
+    add_cards(None)
+    if opener:
+        pieces.append({"kind": "opener", "a": opener[0], "b": opener[1], "len": opener[1] - opener[0]})
+    for i, (a, b) in enumerate(spans):
+        add_cards(i)
+        for ka, kb in (keep_intervals(src, a, b, sil_cfg) if has_audio else [(a, b)]):
+            pieces.append({"kind": "face", "a": ka, "b": kb, "len": kb - ka})
+    t = 0.0
+    timeline = []  # solo el cuerpo (tramos con tu audio original): sirve para ubicar subtítulos y gráficos
+    for pc in pieces:
+        pc["out"] = t
+        if pc["kind"] == "face":
+            timeline.append(Interval(pc["a"], pc["b"], t))
+        t += pc["len"]
+    total = t
+    open_len = opener[1] - opener[0] if opener else 0.0
+
     # el recorte por palabra deja fuera palabras de los segmentos (p. ej. «Ya que»): no deben salir en los subtítulos
     def _inside(w, spans_):
         mid = (w.start + w.end) / 2
-        return any(a <= mid <= b for a, b in spans_)
+        return any(x <= mid <= y for x, y in spans_)
 
     body_segments = [Segment(s.start, s.end, s.text, [w for w in s.words if _inside(w, spans)]) for s in segments]
     open_words = []
     if opener:
         oa, ob = opener
         open_words = [w for s in (opener_segments or []) for w in s.words if oa <= (w.start + w.end) / 2 <= ob]
+    card_words = {id(pc): remap_words(pc["ins"].clip.segments, build_timeline(pc["keep"], offset=pc["out"]), 1.0)
+                  for pc in pieces if pc["kind"] == "card"}
 
     # 2. Ritmo de habla -> velocidad (igual para todos los videos, hable lento o rápido)
-    words_all = [w for seg in body_segments for w in seg.words] + open_words
+    words_all = ([w for seg in body_segments for w in seg.words] + open_words
+                 + [w for pc in pieces if pc["kind"] == "card" for w in pc["ins"].clip.words])
     wpm = audio_enhance.speech_rate_wpm(words_all, total) if has_audio else 0.0
     speed = audio_enhance.choose_speed(wpm, cfg, total, float(cfg["clips"]["max_duration"])) if has_audio else 1.0
     final_total = total / speed
@@ -101,12 +132,19 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
     crop = compute_crop(src, start, end, src_w, src_h, W, H, bool(cfg["framing"].get("face_tracking")),
                         int(cfg["framing"].get("sample_frames", 12)))
 
-    # 4. Subtítulos + gancho + gráficos (tiempos del video final, ya acelerado)
+    # 4. Subtítulos + gancho + gráficos + tarjetas (tiempos del video final, ya acelerado)
     ass_path = workdir / f"{name}.ass"
     drawn = 0
     if cfg["captions"].get("enabled", True):
-        words = [Word((w.start - opener[0]) / speed, (w.end - opener[0]) / speed, w.word) for w in open_words]
+        words: list[Word] = []
+        for pc in pieces:
+            if pc["kind"] == "opener":
+                words += [Word((pc["out"] + w.start - opener[0]) / speed, (pc["out"] + w.end - opener[0]) / speed, w.word)
+                          for w in open_words]
+            elif pc["kind"] == "card":
+                words += [Word(w.start / speed, w.end / speed, w.word) for w in card_words[id(pc)]]
         words += remap_words(body_segments, timeline, speed)
+        words.sort(key=lambda w: w.start)
         extra_style, extra_events = "", []
         timed = []
         for o in overlays or []:
@@ -114,42 +152,85 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
             if at is not None:
                 ts = at / speed
                 timed.append(TimedOverlay(o, ts, ts + default_seconds(o)))
-        if hook or timed:
+        cards, hook_card = [], False
+        for pc in pieces:
+            if pc["kind"] != "card":
+                continue
+            card = dict(pc["ins"].card or {})
+            if pc["ins"].before_range is None and hook:  # el audio que abre el video muestra el gancho en pantalla
+                hook_card = True
+                card = {**{k: v for k, v in hook.items() if k in ("kicker", "text", "highlight")},
+                        **{k: v for k, v in card.items() if v}}
+            cards.append((card, pc["out"] / speed, (pc["out"] + pc["len"]) / speed))
+        if hook or timed or cards:
             extra_style, extra_events = build_overlay_layer(
-                hook, timed, cfg, W, final_total,
+                None if hook_card else hook, timed, cfg, W, final_total,
                 # con gancho hablado, la tarjeta dura lo que dura esa frase (entre 1,5 y 3 s)
-                min(3.0, max(1.5, open_len / speed)) if opener else float(cfg.get("overlays", {}).get("hook_seconds", 2.0)))
+                min(3.0, max(1.5, open_len / speed)) if opener else float(cfg.get("overlays", {}).get("hook_seconds", 2.0)),
+                cards=cards, height=H)
             drawn = len(extra_events)
         ass_path.write_text(build_ass(words, cfg["captions"], W, H, extra_style, extra_events), encoding="utf-8")
 
     # 5. Grafo de filtros. Entrada con búsqueda rápida al inicio; los tramos se expresan relativos a `start`.
-    pieces = ([opener] if opener else []) + keep  # el gancho hablado va primero
-    start = min([start] + [a for a, _ in pieces])
-    end = max([end] + [b for _, b in pieces])
+    face_pieces = [pc for pc in pieces if pc["kind"] in ("face", "opener")]
+    start = min([start] + [pc["a"] for pc in face_pieces])
+    end = max([end] + [pc["b"] for pc in face_pieces])
     inputs = ["-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(src)]
+    n_in = 1
+    for pc in pieces:
+        if pc["kind"] != "card":
+            continue
+        pc["a_idx"] = n_in
+        inputs += ["-i", str(pc["ins"].clip.path)]
+        n_in += 1
+        if pc["ins"].image:
+            pc["i_idx"] = n_in
+            inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{pc['len']:.3f}", "-i", str(pc["ins"].image)]
+            n_in += 1
+    vfit = (f"crop={crop.w}:{crop.h}:{crop.x}:{crop.y},scale={W}:{H}:flags=lanczos,setsar=1,fps={fps},format=yuv420p")
+    afit = f"aresample={int(out_cfg['audio_rate'])},aformat=sample_fmts=fltp:channel_layouts=stereo"
     parts, labels, a_parts, a_labels = [], [], [], []
-    for i, (a, b) in enumerate(pieces):
-        ra, rb = a - start, b - start
-        parts.append(f"[0:v]trim=start={ra:.3f}:end={rb:.3f},setpts=PTS-STARTPTS[v{i}]")
+    for j, pc in enumerate(pieces):
+        if pc["kind"] == "card":
+            L = pc["len"]
+            if pc.get("i_idx") is not None:
+                parts.append(f"[{pc['i_idx']}:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+                             f"eq=brightness=-0.3:saturation=0.9,setsar=1,fps={fps},format=yuv420p,"
+                             f"trim=duration={L:.3f},setpts=PTS-STARTPTS[v{j}]")
+            else:
+                parts.append(f"color=c=0x14121C:s={W}x{H}:r={fps}:d={L:.3f},format=yuv420p,setsar=1[v{j}]")
+            subs = []
+            for m, (ka, kb) in enumerate(pc["keep"]):
+                a_parts.append(f"[{pc['a_idx']}:a]atrim=start={ka:.3f}:end={kb:.3f},asetpts=PTS-STARTPTS,{afit}[a{j}_{m}]")
+                subs.append(f"[a{j}_{m}]")
+            if len(subs) == 1:
+                a_parts.append(f"{subs[0]}anull[a{j}]")
+            else:
+                a_parts.append(f"{''.join(subs)}concat=n={len(subs)}:v=0:a=1[a{j}]")
+            labels.append(f"[v{j}][a{j}]")
+            a_labels.append(f"[a{j}]")
+            continue
+        ra, rb = pc["a"] - start, pc["b"] - start
+        parts.append(f"[0:v]trim=start={ra:.3f}:end={rb:.3f},setpts=PTS-STARTPTS,{vfit}[v{j}]")
         if has_audio:
-            seg_a = f"[0:a]atrim=start={ra:.3f}:end={rb:.3f},asetpts=PTS-STARTPTS[a{i}]"
-            parts.append(seg_a)
-            a_parts.append(seg_a)
-            labels.append(f"[v{i}][a{i}]")
-            a_labels.append(f"[a{i}]")
+            a_parts.append(f"[0:a]atrim=start={ra:.3f}:end={rb:.3f},asetpts=PTS-STARTPTS,{afit}[a{j}]")
+            labels.append(f"[v{j}][a{j}]")
+            a_labels.append(f"[a{j}]")
         else:
-            labels.append(f"[v{i}]")
+            labels.append(f"[v{j}]")
+    n = len(pieces)
     if has_audio:
-        parts.append(f"{''.join(labels)}concat=n={len(pieces)}:v=1:a=1[vc0][ac]")
-        a_parts.append(f"{''.join(a_labels)}concat=n={len(pieces)}:v=0:a=1[ac]")
+        parts += a_parts  # los tramos de audio se arman una sola vez y alimentan el video y la medición
+        parts.append(f"{''.join(labels)}concat=n={n}:v=1:a=1[vc0][ac]")
+        a_parts.append(f"{''.join(a_labels)}concat=n={n}:v=0:a=1[ac]")
     else:
-        parts.append(f"{''.join(labels)}concat=n={len(pieces)}:v=1:a=0[vc0]")
+        parts.append(f"{''.join(labels)}concat=n={n}:v=1:a=0[vc0]")
         inputs += ["-f", "lavfi", "-t", f"{final_total:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
-        parts.append("[1:a]anull[ac]")
+        parts.append(f"[{n_in}:a]anull[ac]")
+        n_in += 1
 
     speed_v = f",setpts=PTS/{speed}" if speed != 1.0 else ""
-    vf = (f"[vc0]null{speed_v}[vc];[vc]crop={crop.w}:{crop.h}:{crop.x}:{crop.y},scale={W}:{H}:flags=lanczos,"
-          f"setsar=1,fps={fps},format=yuv420p")
+    vf = f"[vc0]null{speed_v},fps={fps}"
     if cfg["captions"].get("enabled", True):
         vf += f",ass={ass_path.as_posix()}"
     parts.append(vf + "[vout]")
@@ -181,7 +262,7 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
         parts.append("[ac]anull[voice]")
     music = _music_track(cfg.get("music", {}))
     if music:
-        idx = 2 if not has_audio else 1
+        idx = n_in
         inputs += ["-stream_loop", "-1", "-i", str(music)]
         vol = float(cfg["music"].get("volume", 0.08))
         parts.append(f"[{idx}:a]volume={vol},aresample={out_cfg['audio_rate']}[bg]")
