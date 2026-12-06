@@ -1,0 +1,39 @@
+# Instrucciones para agentes de desarrollo (Codex, Claude Code)
+
+## Qué es
+VideoBrain: editor automático de videos cortos + publicación + aprendizaje. Ver README.md y docs/ARCHITECTURE.md.
+
+## Reglas
+- **Persistencia:** el entorno del agente es temporal. Nunca guardes datos de producción en el repo ni en el
+  computador virtual. Datos → PostgreSQL (Supabase). Videos → R2. Código → GitHub.
+- **Secretos:** nunca subas `.env`, tokens ni claves. Solo `.env.example` con valores vacíos.
+- **Publicación:** jamás publiques contenido real sin aprobación expresa del usuario. Las pruebas siempre usan
+  `PUBLISHING_MODE=simulated`.
+- **APIs externas:** antes de implementar TikTok o Instagram, revisa su documentación oficial vigente. No inventes
+  endpoints, permisos, campos ni límites. Solo APIs oficiales; nunca automatización de navegador con contraseñas.
+- **Migraciones:** todo cambio de modelo (`backend/app/database/models.py`) va con una migración Alembic nueva
+  (`alembic revision --autogenerate`), probada con upgrade y downgrade. No edites migraciones ya aplicadas.
+- **Fases:** no declares una fase terminada hasta que sus pruebas pasen (`pytest`).
+- No sobrescribas scripts funcionales sin revisarlos. No dupliques responsabilidades.
+
+## Comandos
+```bash
+pip install -r requirements-dev.txt
+pytest                                   # todas las pruebas (SQLite)
+TEST_DATABASE_URL=postgresql+psycopg://vb:vb@localhost/videobrain_test pytest
+PYTHONPATH=backend alembic upgrade head
+PYTHONPATH=backend python -m app.cli --help
+PYTHONPATH=backend uvicorn app.main:app --reload
+```
+
+## Mapa del código
+- `backend/app/api/` rutas HTTP (sin lógica pesada).
+- `backend/app/services/` lógica: `pipeline.py` orquesta; `editorial.py` directores; `video_editor.py` FFmpeg;
+  `publishing.py` aprobación e idempotencia; `learning.py` análisis; `queue.py` cola sobre PostgreSQL.
+- `backend/app/integrations/` plataformas (simulada, TikTok, Instagram).
+- `instructions/` prompts de los directores (versionados automáticamente en `prompt_versions`).
+- `config/*.yaml` parámetros sin secretos.
+
+## Al terminar cada fase, informa
+Archivos creados · funcionalidades · pruebas ejecutadas y resultados · errores pendientes · costos estimados ·
+cómo continuar.

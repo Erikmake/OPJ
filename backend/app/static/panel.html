@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VideoBrain</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --line:#2a2f3a; --txt:#e8eaf0; --mut:#9aa3b2; --acc:#ffd400; --ok:#3ecf8e; --bad:#ff5c5c; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--txt); }
+  header { display:flex; gap:.5rem; align-items:center; padding:.75rem 1rem; border-bottom:1px solid var(--line); flex-wrap:wrap; position:sticky; top:0; background:var(--bg); z-index:2; }
+  header h1 { font-size:1.1rem; margin:0 1rem 0 0; }
+  nav button { background:none; border:1px solid var(--line); color:var(--txt); padding:.4rem .7rem; border-radius:999px; cursor:pointer; }
+  nav button.on { background:var(--acc); color:#000; border-color:var(--acc); }
+  main { padding:1rem; max-width:1200px; margin:auto; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:1rem; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:1rem; }
+  video { width:100%; max-height:560px; background:#000; border-radius:8px; aspect-ratio:9/16; }
+  input, textarea, select { width:100%; background:#0b0d11; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:.5rem; font:inherit; }
+  textarea { min-height:70px; }
+  label { font-size:.8rem; color:var(--mut); display:block; margin-top:.5rem; }
+  .btn { border:0; border-radius:8px; padding:.55rem .9rem; font-weight:600; cursor:pointer; margin:.5rem .4rem 0 0; }
+  .ok { background:var(--ok); color:#000; } .bad { background:var(--bad); color:#000; } .neu { background:var(--line); color:var(--txt); }
+  .muted { color:var(--mut); font-size:.85rem; } .pill { display:inline-block; padding:.1rem .5rem; border-radius:999px; background:var(--line); font-size:.75rem; }
+  table { width:100%; border-collapse:collapse; font-size:.9rem; } td, th { border-bottom:1px solid var(--line); padding:.4rem; text-align:left; vertical-align:top; }
+  .tabs { display:flex; gap:.4rem; margin-top:.5rem; } .tabs button { flex:1; }
+  #toast { position:fixed; bottom:1rem; left:50%; transform:translateX(-50%); background:var(--card); border:1px solid var(--line); padding:.6rem 1rem; border-radius:8px; display:none; }
+  .drop { border:2px dashed var(--line); border-radius:12px; padding:2rem; text-align:center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎬 VideoBrain</h1>
+  <nav id="nav"></nav>
+  <span style="flex:1"></span>
+  <input id="token" type="password" placeholder="Token de acceso" style="max-width:220px">
+</header>
+<main id="main"></main>
+<div id="toast"></div>
+<script>
+const $ = s => document.querySelector(s);
+const tokenInput = $('#token');
+tokenInput.value = localStorage.getItem('vb_token') || '';
+tokenInput.onchange = () => { localStorage.setItem('vb_token', tokenInput.value); render(); };
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; setTimeout(() => t.style.display = 'none', 3500); }
+async function api(path, opts = {}) {
+  const r = await fetch(path, { ...opts, headers: { 'Authorization': 'Bearer ' + tokenInput.value, ...(opts.body && !(opts.body instanceof FormData) ? {'Content-Type':'application/json'} : {}), ...(opts.headers||{}) } });
+  if (!r.ok) { const e = await r.json().catch(() => ({detail: r.statusText})); throw new Error(typeof e.detail === 'string' ? e.detail : JSON.stringify(e.detail)); }
+  return r.json();
+}
+const local = iso => iso ? new Date(iso).toLocaleString('es-CL', {timeZone:'America/Santiago'}) : '—';
+const VIEWS = { subir:'Subir', revision:'Revisión', calendario:'Calendario', publicaciones:'Publicaciones', aprendizaje:'Aprendizaje', costos:'Costos', cuentas:'Cuentas' };
+let view = location.hash.slice(1) || 'revision';
+function nav() { $('#nav').innerHTML = Object.entries(VIEWS).map(([k,v]) => `<button class="${k===view?'on':''}" onclick="go('${k}')">${v}</button>`).join(' '); }
+function go(v) { view = v; location.hash = v; render(); }
+
+async function render() {
+  nav();
+  const m = $('#main');
+  if (!tokenInput.value) { m.innerHTML = '<p class="card">Ingresa tu token de acceso arriba a la derecha.</p>'; return; }
+  m.innerHTML = '<p class="muted">Cargando…</p>';
+  try { await ({subir, revision, calendario, publicaciones, aprendizaje, costos, cuentas})[view](m); }
+  catch (e) { m.innerHTML = `<p class="card">Error: ${esc(e.message)}</p>`; }
+}
+
+async function subir(m) {
+  const recs = await api('/api/recordings?limit=30');
+  m.innerHTML = `<div class="card drop"><p>Elige uno o varios videos (5 min aprox. cada uno)</p>
+    <input type="file" id="files" accept="video/*" multiple><button class="btn ok" onclick="upload()">Subir y procesar</button>
+    <p id="prog" class="muted"></p></div><h3>Grabaciones recientes</h3>
+    <table><tr><th>Archivo</th><th>Estado</th><th>Duración</th><th>Subida</th></tr>
+    ${recs.map(r => `<tr><td>${esc(r.original_filename)}</td><td><span class="pill">${esc(r.status)}</span> <span class="muted">${esc(r.error_message||'')}</span></td><td>${r.duration ? (r.duration/60).toFixed(1)+' min' : '—'}</td><td>${local(r.upload_date)}</td></tr>`).join('')}</table>`;
+}
+async function upload() {
+  const files = [...$('#files').files]; if (!files.length) return toast('Elige archivos');
+  const prog = $('#prog');
+  const slots = await api('/api/uploads/presign', {method:'POST', body: JSON.stringify({files: files.map(f => ({filename:f.name, content_type:f.type||'video/mp4'}))})});
+  for (let i = 0; i < files.length; i++) {
+    prog.textContent = `Subiendo ${i+1}/${files.length}: ${files[i].name}…`;
+    const r = await fetch(slots[i].upload_url, {method:'PUT', headers: slots[i].headers, body: files[i]});
+    if (!r.ok) { toast('Falló la subida de ' + files[i].name); return; }
+  }
+  await api('/api/uploads/complete', {method:'POST', body: JSON.stringify({recording_ids: slots.map(s => s.recording_id)})});
+  toast('Subidos. El procesamiento comenzó.'); render();
+}
+
+let ACCOUNTS = [];
+async function revision(m) {
+  const [clips, accounts] = await Promise.all([api('/api/clips?status=pending_review'), api('/api/accounts')]);
+  ACCOUNTS = accounts;
+  if (!clips.length) { m.innerHTML = '<p class="card">No hay videos pendientes de revisión.</p>'; return; }
+  m.innerHTML = `<div class="grid">${clips.map(clipCard).join('')}</div>`;
+}
+function clipCard(c) {
+  const s = c.scripts.tiktok || c.scripts.instagram || {title:'',description:'',hashtags:[]};
+  const qc = c.qc_report || {}; const fails = (qc.checks||[]).filter(x => !x.ok);
+  return `<div class="card" id="c-${c.id}">
+    <video src="${esc(c.video_url)}" poster="${esc(c.thumbnail_url||'')}" controls preload="none" playsinline></video>
+    <p><span class="pill">${esc(c.director)}</span> <span class="pill">${c.duration ? c.duration.toFixed(1)+' s' : ''}</span> <span class="pill">gancho: ${esc(c.hook_type)}</span>
+    ${fails.length ? `<span class="pill" style="background:var(--bad);color:#000">QC: ${fails.map(f=>esc(f.check)).join(', ')}</span>` : ''}</p>
+    <details><summary class="muted">Texto dicho</summary><p class="muted">${esc(c.selected_text)}</p></details>
+    <div class="tabs">${['tiktok','instagram'].map(p => `<button class="neu btn" onclick="fill('${c.id}','${p}')">${p}</button>`).join('')}</div>
+    <input type="hidden" id="plat-${c.id}" value="tiktok">
+    <label>Título</label><input id="t-${c.id}" value="${esc(s.title)}">
+    <label>Descripción</label><textarea id="d-${c.id}">${esc(s.description)}</textarea>
+    <label>Hashtags (separados por espacio)</label><input id="h-${c.id}" value="${esc((s.hashtags||[]).join(' '))}">
+    <button class="btn neu" onclick="saveScript('${c.id}')">Guardar texto</button>
+    <label>Cuentas de destino</label>
+    ${ACCOUNTS.filter(a=>a.enabled).map(a => `<label style="display:flex;gap:.4rem;align-items:center;color:var(--txt)"><input type="checkbox" style="width:auto" class="acc-${c.id}" value="${a.id}" checked> ${esc(a.platform)} · ${esc(a.account_name)}</label>`).join('') || '<p class="muted">Crea cuentas en la pestaña Cuentas.</p>'}
+    <label>Fecha y hora (vacío = horario sugerido)</label><input type="datetime-local" id="w-${c.id}">
+    <button class="btn ok" onclick="approve('${c.id}')">Aprobar y programar</button>
+    <button class="btn bad" onclick="reject('${c.id}')">Rechazar</button>
+  </div>`;
+}
+const CLIPCACHE = {};
+async function fill(id, p) {
+  const c = CLIPCACHE[id] || (CLIPCACHE[id] = await api('/api/clips/' + id));
+  const s = c.scripts[p] || {}; $('#plat-'+id).value = p;
+  $('#t-'+id).value = s.title||''; $('#d-'+id).value = s.description||''; $('#h-'+id).value = (s.hashtags||[]).join(' ');
+  toast('Editando texto de ' + p);
+}
+async function saveScript(id) {
+  const p = $('#plat-'+id).value;
+  await api(`/api/clips/${id}/scripts/${p}`, {method:'PATCH', body: JSON.stringify({title: $('#t-'+id).value, description: $('#d-'+id).value, hashtags: $('#h-'+id).value.split(/\s+/).filter(Boolean)})});
+  delete CLIPCACHE[id]; toast('Texto guardado (' + p + ')');
+}
+async function approve(id) {
+  const ids = [...document.querySelectorAll('.acc-'+id)].filter(x => x.checked).map(x => x.value);
+  const w = $('#w-'+id).value;
+  await api(`/api/clips/${id}/approve`, {method:'POST', body: JSON.stringify({account_ids: ids, scheduled_at: w ? new Date(w).toISOString() : null})});
+  toast('Aprobado y programado'); render();
+}
+async function reject(id) {
+  const reason = prompt('Motivo del rechazo (opcional)') ?? null;
+  await api(`/api/clips/${id}/reject`, {method:'POST', body: JSON.stringify({reason})}); toast('Rechazado'); render();
+}
+
+async function calendario(m) {
+  const [jobs, accounts] = await Promise.all([api('/api/jobs'), api('/api/accounts')]);
+  const acc = Object.fromEntries(accounts.map(a => [a.id, a]));
+  m.innerHTML = `<button class="btn neu" onclick="runDue()">Publicar ahora lo vencido</button>
+  <table><tr><th>Fecha (Santiago)</th><th>Cuenta</th><th>Estado</th><th>Reintentos / error</th><th>Reprogramar</th></tr>
+  ${jobs.map(j => `<tr><td>${local(j.scheduled_at)}</td><td>${esc(acc[j.account_id]?.platform)} · ${esc(acc[j.account_id]?.account_name)}</td>
+    <td><span class="pill">${esc(j.publishing_status)}</span> ${j.privacy_level ? `<span class="muted">${esc(j.privacy_level)}</span>`:''}</td>
+    <td class="muted">${j.retry_count} ${esc(j.error_message||'')}</td>
+    <td>${j.publishing_status==='waiting' ? `<input type="datetime-local" onchange="resched('${j.id}', this.value)">` : ''}</td></tr>`).join('')}</table>`;
+}
+async function runDue() { const r = await api('/api/jobs/run-due', {method:'POST'}); toast(r.length + ' publicaciones procesadas'); render(); }
+async function resched(id, v) { await api('/api/jobs/'+id, {method:'PATCH', body: JSON.stringify({scheduled_at: new Date(v).toISOString()})}); toast('Reprogramado'); }
+
+async function publicaciones(m) {
+  const pubs = await api('/api/publications');
+  m.innerHTML = `<table><tr><th>Fecha</th><th>Plataforma</th><th>Enlace</th><th>Métricas (vistas · likes · coment. · compartidos · guardados)</th></tr>
+  ${pubs.map(p => `<tr><td>${local(p.published_at)}</td><td>${esc(p.platform)} ${p.simulated?'<span class="pill">simulado</span>':''}</td>
+    <td><a href="${esc(p.url)}" target="_blank" style="color:var(--acc)">abrir</a></td>
+    <td>${p.metrics.map(s => `<div><b>${esc(s.checkpoint||'manual')}</b>: ${[s.views,s.likes,s.comments,s.shares,s.saves].map(v => v ?? '—').join(' · ')}</div>`).join('') || '<span class="muted">pendiente</span>'}
+    <button class="btn neu" onclick="collect('${p.id}')">Medir ahora</button></td></tr>`).join('')}</table>`;
+}
+async function collect(id) { await api(`/api/publications/${id}/metrics`, {method:'POST'}); render(); }
+
+async function aprendizaje(m) {
+  const rules = await api('/api/analytics/rules');
+  m.innerHTML = `<button class="btn ok" onclick="learn()">Analizar resultados</button>
+  <p class="muted">Rendimiento relativo a la mediana de cada cuenta. Validar una regla es una decisión humana.</p>
+  <table><tr><th>Patrón</th><th>Estado</th><th>n</th><th></th></tr>
+  ${rules.map(r => `<tr><td>${esc(r.rule)}</td><td><span class="pill">${esc(r.status)}</span></td><td>${r.sample_size}</td>
+    <td><select onchange="ruleStatus('${r.id}', this.value)"><option value="">cambiar…</option><option value="regla_validada">validar</option><option value="descartada">descartar</option></select></td></tr>`).join('')}</table>`;
+}
+async function learn() { const r = await api('/api/analytics/learn', {method:'POST'}); toast(r.updated + ' patrones actualizados'); render(); }
+async function ruleStatus(id, s) { if (!s) return; await api('/api/analytics/rules/'+id, {method:'PATCH', body: JSON.stringify({status: s})}); render(); }
+
+async function costos(m) {
+  const c = await api('/api/costs/summary?days=30');
+  m.innerHTML = `<div class="grid">
+    ${[['Total 30 días', '$'+c.total_usd], ['Proyección mensual', '$'+c.monthly_projection_usd], ['Por grabación', c.per_recording_usd!=null?'$'+c.per_recording_usd:'—'],
+       ['Por video final', c.per_final_video_usd!=null?'$'+c.per_final_video_usd:'—'], ['Grabaciones', c.recordings], ['Videos finales', c.final_videos],
+       ['Material (horas)', c.source_minutes ? (c.source_minutes/60).toFixed(1) : 0], ['Procesamiento (horas)', c.processing_hours], ['Almacenamiento originales (GB)', c.originals_storage_gb]]
+      .map(([k,v]) => `<div class="card"><div class="muted">${k}</div><div style="font-size:1.6rem;font-weight:700">${esc(v)}</div></div>`).join('')}</div>
+    <h3>Por servicio</h3><table>${Object.entries(c.by_service).map(([k,v]) => `<tr><td>${esc(k)}</td><td>$${v}</td></tr>`).join('')}</table>
+    <h3>Por día</h3><table>${Object.entries(c.by_day).map(([k,v]) => `<tr><td>${esc(k)}</td><td>$${v}</td></tr>`).join('')}</table>
+    <p class="muted">${esc(c.note)}</p>`;
+}
+
+async function cuentas(m) {
+  const accounts = await api('/api/accounts');
+  m.innerHTML = `<div class="card"><h3>Agregar cuenta</h3>
+    <select id="np"><option value="tiktok">TikTok</option><option value="instagram">Instagram</option></select>
+    <label>Nombre</label><input id="nn" placeholder="@micuenta"><button class="btn ok" onclick="addAcc()">Agregar</button>
+    <p class="muted">La conexión OAuth real se habilita en la Fase 5. Mientras tanto, las publicaciones son simuladas.</p></div>
+  <table><tr><th>Plataforma</th><th>Cuenta</th><th>OAuth</th><th>Activa</th><th>Auto-publicar</th></tr>
+  ${accounts.map(a => `<tr><td>${esc(a.platform)}</td><td>${esc(a.account_name)}</td><td>${a.oauth_connected?'✅':'—'}</td>
+    <td><input type="checkbox" style="width:auto" ${a.enabled?'checked':''} onchange="patchAcc('${a.id}', {enabled:this.checked})"></td>
+    <td><input type="checkbox" style="width:auto" ${a.auto_publish_enabled?'checked':''} onchange="if(!this.checked||confirm('¿Publicar sin aprobación en esta cuenta?'))patchAcc('${a.id}', {auto_publish_enabled:this.checked}); else this.checked=false"></td></tr>`).join('')}</table>`;
+}
+async function addAcc() { await api('/api/accounts', {method:'POST', body: JSON.stringify({platform: $('#np').value, account_name: $('#nn').value})}); render(); }
+async function patchAcc(id, body) { await api('/api/accounts/'+id, {method:'PATCH', body: JSON.stringify(body)}); toast('Guardado'); }
+
+window.onhashchange = () => { view = location.hash.slice(1) || 'revision'; render(); };
+render();
+</script>
+</body>
+</html>

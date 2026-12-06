@@ -1,0 +1,54 @@
+# Parámetros de edición y control de calidad
+output:
+  width: 1080
+  height: 1920
+  fps: 30
+  video_codec: libx264
+  crf: 20
+  preset: medium          # "veryfast" reduce costo de CPU a cambio de archivos algo más grandes
+  audio_codec: aac
+  audio_bitrate: 160k
+  audio_rate: 48000
+  loudness_target_lufs: -14   # estándar habitual en redes sociales
+
+clips:
+  min_duration: 12        # se permiten clips cortos si la idea está completa
+  target_min: 30
+  target_max: 60
+  max_duration: 60
+  max_clips_per_recording: 3
+  pad_seconds: 0.15
+
+silence:
+  enabled: true
+  noise_db: -35
+  min_silence: 0.6        # silencios más largos que esto se recortan
+  keep_gap: 0.18          # se deja un respiro natural en cada corte
+
+framing:
+  face_tracking: true     # requiere opencv-python-headless (si no está, se centra el encuadre)
+  sample_frames: 12
+
+captions:
+  enabled: true
+  font: "DejaVu Sans"
+  font_size: 82
+  words_per_chunk: 3
+  highlight_color: "&H0000E5FF"   # amarillo (formato ASS: &HAABBGGRR)
+  primary_color: "&H00FFFFFF"
+  outline_color: "&H00000000"
+  outline: 6
+  margin_v: 520           # distancia desde abajo (deja libre la zona de interfaz de TikTok/IG)
+  uppercase: false
+
+music:
+  enabled: false          # activar solo con pistas con licencia compatible en music/
+  directory: music
+  volume: 0.08
+
+qc:
+  max_duration: 61
+  min_duration: 5
+  black_frame_luma: 12    # media de luminancia por debajo => fotograma negro
+  frozen_std: 2.0
+  loudness_tolerance: 3.0

@@ -1,0 +1,5 @@
+# Retención de archivos en R2. Los datos editoriales y estadísticas se conservan siempre.
+originals_days: 30
+rendered_days: 14
+# Nunca se borra un video con publicaciones pendientes (aprobadas sin publicar en todas sus cuentas).
+keep_while_pending_publication: true

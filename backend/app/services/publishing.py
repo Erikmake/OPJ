@@ -1,0 +1,202 @@
+"""Aprobación, programación y publicación idempotente."""
+from __future__ import annotations
+
+import logging
+import tempfile
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from app.config import publishing_config
+from app.database.models import Account, Clip, OAuthCredential, Publication, PublishingJob, Script
+from app.integrations import get_publisher
+from app.integrations.base import PublishRequest, PublishResult
+from app.services import audit, crypto
+from app.services.queue import enqueue
+from app.services.scheduler import suggest_slots
+from app.services.storage import get_storage
+
+log = logging.getLogger(__name__)
+
+
+class PublishingError(RuntimeError):
+    pass
+
+
+def latest_script(db: Session, clip_id: uuid.UUID, platform: str) -> Script | None:
+    return db.scalar(select(Script).where(Script.clip_id == clip_id, Script.platform == platform)
+                     .order_by(Script.version.desc()))
+
+
+def edit_script(db: Session, clip: Clip, platform: str, *, title: str | None = None,
+                description: str | None = None, hashtags: list[str] | None = None) -> Script:
+    """Cada edición crea una versión nueva (se conserva lo que propuso el director)."""
+    cur = latest_script(db, clip.id, platform)
+    new = Script(clip_id=clip.id, platform=platform, version=(cur.version + 1) if cur else 1,
+                 title=title if title is not None else (cur.title if cur else ""),
+                 description=description if description is not None else (cur.description if cur else ""),
+                 hashtags=hashtags if hashtags is not None else (cur.hashtags if cur else []),
+                 spoken_script=cur.spoken_script if cur else clip.selected_text, edited_by_human=True)
+    db.add(new)
+    db.flush()
+    audit.log(db, "script_edited", "clip", clip.id, {"platform": platform, "version": new.version})
+    return new
+
+
+def approve_clip(db: Session, clip: Clip, account_ids: list[uuid.UUID],
+                 scheduled_at: datetime | None = None) -> list[PublishingJob]:
+    if clip.status not in ("pending_review", "approved"):
+        raise PublishingError(f"El clip está en estado '{clip.status}' y no puede aprobarse")
+    jobs = []
+    for account_id in account_ids:
+        account = db.get(Account, account_id)
+        if account is None or not account.enabled:
+            raise PublishingError(f"Cuenta {account_id} inexistente o deshabilitada")
+        key = f"clip:{clip.id}:account:{account.id}"
+        job = db.scalar(select(PublishingJob).where(PublishingJob.idempotency_key == key))
+        if job and job.publishing_status in ("published", "in_progress", "submitted"):
+            jobs.append(job)  # ya publicado o en curso: nunca se duplica
+            continue
+        when = scheduled_at or (suggest_slots(db, account, 1) or [datetime.now(timezone.utc) + timedelta(hours=1)])[0]
+        script = latest_script(db, clip.id, account.platform)
+        privacy = publishing_config().get("tiktok", {}).get("default_privacy_level") if account.platform == "tiktok" else None
+        if job is None:
+            job = PublishingJob(clip_id=clip.id, account_id=account.id, idempotency_key=key, scheduled_at=when)
+            db.add(job)
+        job.scheduled_at = when
+        job.script_id = script.id if script else None
+        job.approval_status = "approved"
+        job.approved_at = datetime.now(timezone.utc)
+        job.publishing_status = "waiting"
+        job.privacy_level = privacy
+        job.error_message = None
+        db.flush()
+        audit.log(db, "clip_approved", "publishing_job", job.id,
+                  {"clip_id": str(clip.id), "account": account.account_name, "scheduled_at": when.isoformat()})
+        jobs.append(job)
+    clip.status = "approved"
+    return jobs
+
+
+def reject_clip(db: Session, clip: Clip, reason: str | None = None) -> None:
+    for job in db.scalars(select(PublishingJob).where(PublishingJob.clip_id == clip.id,
+                                                       PublishingJob.publishing_status == "waiting")):
+        job.publishing_status, job.approval_status = "cancelled", "rejected"
+    clip.status = "rejected"
+    audit.log(db, "clip_rejected", "clip", clip.id, {"reason": reason})
+
+
+def reschedule(db: Session, job: PublishingJob, when: datetime) -> PublishingJob:
+    if job.publishing_status != "waiting":
+        raise PublishingError("Solo se pueden reprogramar publicaciones en espera")
+    job.scheduled_at = when
+    audit.log(db, "job_rescheduled", "publishing_job", job.id, {"scheduled_at": when.isoformat()})
+    return job
+
+
+def _account_token(db: Session, account: Account) -> str | None:
+    cred = db.scalar(select(OAuthCredential).where(OAuthCredential.account_id == account.id)
+                     .order_by(OAuthCredential.updated_at.desc()))
+    return crypto.decrypt(cred.encrypted_access_token) if cred else None
+
+
+def _claim(db: Session, job_id: uuid.UUID) -> bool:
+    """Compare-and-set: solo un trabajador puede tomar la publicación."""
+    res = db.execute(update(PublishingJob)
+                     .where(PublishingJob.id == job_id, PublishingJob.publishing_status == "waiting")
+                     .values(publishing_status="in_progress", locked_at=datetime.now(timezone.utc)))
+    db.commit()
+    return res.rowcount == 1
+
+
+def _finish(db: Session, job: PublishingJob, account: Account, clip: Clip, res: PublishResult, simulated: bool) -> Publication:
+    pub = db.scalar(select(Publication).where(Publication.publishing_job_id == job.id))
+    if pub is None:
+        pub = Publication(publishing_job_id=job.id, account_id=account.id, clip_id=clip.id, platform=account.platform,
+                          platform_post_id=res.platform_post_id, published_url=res.url,
+                          published_at=datetime.now(timezone.utc), simulated=simulated)
+        db.add(pub)
+        db.flush()
+    job.publishing_status = "published"
+    job.error_message = None
+    pending = db.scalar(select(PublishingJob).where(
+        PublishingJob.clip_id == clip.id, PublishingJob.publishing_status.in_(["waiting", "in_progress", "submitted"])))
+    if pending is None:
+        clip.status = "published"
+    for checkpoint, hours in publishing_config().get("metrics_checkpoints", {}).items():
+        enqueue(db, "collect_metrics", {"publication_id": str(pub.id), "checkpoint": checkpoint},
+                dedupe_key=f"metrics:{pub.id}:{checkpoint}", run_after=pub.published_at + timedelta(hours=int(hours)))
+    audit.log(db, "published", "publication", pub.id,
+              {"platform": account.platform, "account": account.account_name, "simulated": simulated,
+               "url": res.url})
+    return pub
+
+
+def publish_job(db: Session, job_id: uuid.UUID) -> PublishingJob:
+    if not _claim(db, job_id):
+        return db.get(PublishingJob, job_id)
+    job = db.get(PublishingJob, job_id)
+    account, clip = db.get(Account, job.account_id), db.get(Clip, job.clip_id)
+    publisher = get_publisher(account.platform)
+    max_attempts = int(publishing_config().get("retries", {}).get("max_attempts", 4))
+    try:
+        token = None if publisher.simulated else _account_token(db, account)
+        if job.platform_publish_id:
+            # Un intento anterior ya entregó el video: se consulta el estado, nunca se vuelve a subir
+            res = publisher.check_status(token, job.platform_publish_id)
+        else:
+            if not clip.storage_key or not get_storage().exists(clip.storage_key):
+                raise PublishingError("El archivo del clip ya no está disponible")
+            script = db.get(Script, job.script_id) if job.script_id else latest_script(db, clip.id, account.platform)
+            with tempfile.TemporaryDirectory() as tmp:
+                local = None
+                if not publisher.simulated:
+                    local = str(get_storage().download_to(clip.storage_key, Path(tmp) / "clip.mp4"))
+                req = PublishRequest(
+                    idempotency_key=job.idempotency_key, video_url=get_storage().presign_get(clip.storage_key, 6 * 3600),
+                    video_path=local, title=script.title if script else "", description=script.description if script else "",
+                    hashtags=list(script.hashtags or []) if script else [], privacy_level=job.privacy_level)
+                res = publisher.publish(token, req)
+            if res.publish_id:
+                job.platform_publish_id = res.publish_id
+                db.commit()
+        if res.status == "published":
+            _finish(db, job, account, clip, res, publisher.simulated)
+        elif res.status == "processing":
+            job.publishing_status = "submitted"
+            enqueue(db, "check_publication", {"job_id": str(job.id)}, run_after=datetime.now(timezone.utc) + timedelta(minutes=2))
+        else:
+            raise PublishingError(res.error or "La plataforma rechazó la publicación")
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        job = db.get(PublishingJob, job_id)
+        job.retry_count += 1
+        job.error_message = str(exc)[:2000]
+        if job.retry_count >= max_attempts or isinstance(exc, NotImplementedError):
+            job.publishing_status = "failed"
+        else:
+            job.publishing_status = "waiting"
+            job.scheduled_at = datetime.now(timezone.utc) + timedelta(minutes=5 * 2 ** job.retry_count)
+        audit.log(db, "publish_failed", "publishing_job", job.id, {"error": job.error_message[:300]})
+    db.commit()
+    return job
+
+
+def check_publication(db: Session, payload: dict) -> None:
+    job = db.get(PublishingJob, uuid.UUID(payload["job_id"]))
+    if job is None or job.publishing_status != "submitted":
+        return
+    job.publishing_status = "waiting"
+    db.commit()
+    publish_job(db, job.id)
+
+
+def run_due_publications(db: Session, now: datetime | None = None) -> list[PublishingJob]:
+    now = now or datetime.now(timezone.utc)
+    due = db.scalars(select(PublishingJob.id).where(
+        PublishingJob.approval_status == "approved", PublishingJob.publishing_status == "waiting",
+        PublishingJob.scheduled_at <= now)).all()
+    return [publish_job(db, jid) for jid in due]

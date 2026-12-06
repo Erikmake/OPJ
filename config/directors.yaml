@@ -1,0 +1,40 @@
+# Directores creativos. El director ejecutivo clasifica cada grabación y elige uno.
+# `keywords` solo se usan en el proveedor heurístico (sin IA); con Claude decide el modelo
+# leyendo instructions/director_*.md y el manual de voz.
+directors:
+  empresarial:
+    name: Director Empresarial
+    instructions: director_empresarial.md
+    keywords: [negocio, empresa, pyme, emprend, cliente, venta, margen, rentab, gestión, costo, flujo de caja, socio]
+    hashtags: ["#emprendimiento", "#negocios", "#pymes", "#chile"]
+  inversiones:
+    name: Director de Inversiones
+    instructions: director_inversiones.md
+    keywords: [invers, acciones, bolsa, mercado, tasa, dólar, inflación, riesgo, dividendo, ahorro, fondo, cripto]
+    hashtags: ["#inversiones", "#finanzaspersonales", "#economia", "#chile"]
+  observador:
+    name: Director Observador
+    instructions: director_observador.md
+    keywords: [vi, fui, local, calle, recorr, me encontré, restaurante, tienda, barrio, experiencia, observ]
+    hashtags: ["#historias", "#negocioslocales", "#opinion", "#chile"]
+  tecnologia:
+    name: Director de Tecnología
+    instructions: director_tecnologia.md
+    keywords: [inteligencia artificial, ia, automatiz, tecnolog, software, chatgpt, claude, robot, futuro del trabajo, app]
+    hashtags: ["#inteligenciaartificial", "#tecnologia", "#automatizacion", "#futurodeltrabajo"]
+  estrategia:
+    name: Director de Estrategia
+    instructions: director_estrategia.md
+    keywords: [mercado público, licitaci, compra pública, chilecompra, propuesta, proyecto, estrategia, solución, proveedor del estado]
+    hashtags: ["#mercadopublico", "#licitaciones", "#estrategia", "#chile"]
+  estilo_vida:
+    name: Director de Estilo de Vida
+    instructions: director_estilo_vida.md
+    keywords: [gimnasio, gym, disciplina, entren, hábito, rutina, salud, mañana, reflexión, motivación]
+    hashtags: ["#disciplina", "#habitos", "#gym", "#estilodevida"]
+
+executive:
+  instructions: director_ejecutivo.md
+voice_manual: manual_de_voz.md
+editing_manual: manual_edicion.md
+publishing_manual: manual_publicacion.md

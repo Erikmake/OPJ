@@ -1,0 +1,210 @@
+"""Procesamiento completo de una grabación: sondeo → transcripción → directores → cortes → render → QC."""
+from __future__ import annotations
+
+import logging
+import shutil
+import tempfile
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import retention_config
+from app.database.models import (
+    Clip,
+    CreativeBrief,
+    ProcessingRun,
+    PromptVersion,
+    Recording,
+    Script,
+    Transcript,
+)
+from app.services import cost_tracker, media
+from app.services.clip_selector import validate_proposals
+from app.services.editorial import content_hash, get_editorial, prompt_bundle
+from app.services.storage import get_storage
+from app.services.transcription import Segment, get_transcriber
+from app.services.video_editor import render_clip
+from app.services.visual_quality import inspect_video
+
+log = logging.getLogger(__name__)
+
+
+class _Stage:
+    def __init__(self, db: Session, stage: str, recording_id: uuid.UUID, clip_id: uuid.UUID | None = None):
+        self.db, self.run = db, ProcessingRun(stage=stage, recording_id=recording_id, clip_id=clip_id)
+
+    def __enter__(self):
+        self.db.add(self.run)
+        self.db.flush()
+        self.t0 = time.time()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.run.finished_at = datetime.now(timezone.utc)
+        if self.run.status == "running":
+            self.run.status = "failed" if exc else "done"
+        if exc:
+            self.run.error_message = str(exc)[:2000]
+        self.db.flush()
+        return False
+
+    @property
+    def elapsed(self) -> float:
+        return time.time() - self.t0
+
+
+def ensure_prompt_versions(db: Session) -> dict[str, PromptVersion]:
+    """Versiona automáticamente las instrucciones de los directores cuando cambian en el repositorio."""
+    active: dict[str, PromptVersion] = {}
+    for director, text in prompt_bundle().items():
+        h = content_hash(text)
+        latest = db.scalar(
+            select(PromptVersion).where(PromptVersion.director == director).order_by(PromptVersion.version.desc())
+        )
+        current = db.scalar(select(PromptVersion).where(
+            PromptVersion.director == director, PromptVersion.status == "active"))
+        if current and current.content_hash == h:
+            active[director] = current
+            continue
+        if current:
+            current.status = "retired"
+        pv = PromptVersion(director=director, version=(latest.version + 1) if latest else 1, prompt_content=text,
+                           content_hash=h, status="active",
+                           change_reason="Versión inicial" if not latest else "Cambio detectado en instructions/")
+        db.add(pv)
+        db.flush()
+        active[director] = pv
+    return active
+
+
+def _auto_approve(db: Session, rec: Recording) -> None:
+    """Solo para cuentas con publicación automática habilitada explícitamente (desactivada por defecto)."""
+    from app.database.models import Account
+    from app.services.publishing import approve_clip
+
+    auto = db.scalars(select(Account).where(Account.enabled.is_(True), Account.auto_publish_enabled.is_(True))).all()
+    if not auto:
+        return
+    for clip in db.scalars(select(Clip).where(Clip.recording_id == rec.id, Clip.status == "pending_review")):
+        approve_clip(db, clip, [a.id for a in auto])
+
+
+def process_recording(db: Session, payload: dict) -> None:
+    rec = db.get(Recording, uuid.UUID(payload["recording_id"]))
+    if rec is None:
+        raise ValueError("Grabación inexistente")
+    if rec.status in ("processed", "no_content"):
+        return  # idempotente: no reprocesar
+    storage = get_storage()
+    rec.status = "processing"
+    rec.error_message = None
+    db.commit()
+
+    workdir = Path(tempfile.mkdtemp(prefix="vb-"))
+    try:
+        src = storage.download_to(rec.storage_key, workdir / ("original" + Path(rec.original_filename).suffix.lower()))
+
+        # 1. Sondeo técnico: un archivo dañado se marca como fallido sin reintentos
+        with _Stage(db, "probe", rec.id) as st:
+            try:
+                probe = media.probe(src)
+            except media.MediaError as exc:
+                st.run.status, st.run.error_message = "failed", str(exc)[:2000]
+                rec.status, rec.error_message = "failed", str(exc)[:2000]
+                db.commit()
+                return
+            rec.duration = probe.duration
+            rec.file_size = src.stat().st_size
+            rec.width, rec.height = probe.display_size
+            days = int(retention_config().get("originals_days", 30))
+            rec.retention_until = rec.upload_date + timedelta(days=days)
+        db.commit()
+
+        # 2. Transcripción (se reutiliza si ya existía de un intento anterior)
+        transcript = db.scalar(select(Transcript).where(Transcript.recording_id == rec.id))
+        if transcript is None:
+            with _Stage(db, "transcription", rec.id) as st:
+                tr = get_transcriber().transcribe(src, probe.duration)
+                transcript = Transcript(recording_id=rec.id, full_text=tr.full_text, language=tr.language,
+                                        segments_json=[s.to_dict() for s in tr.segments], provider=tr.provider)
+                db.add(transcript)
+                cost_tracker.compute_seconds(db, "transcription", st.elapsed, recording_id=rec.id)
+            db.commit()
+        segments = [Segment.from_dict(s) for s in transcript.segments_json]
+
+        # Limpieza de clips de intentos fallidos anteriores
+        for old in db.scalars(select(Clip).where(Clip.recording_id == rec.id,
+                                                 Clip.status.in_(["proposed", "rendering", "render_failed"]))):
+            db.delete(old)
+        db.flush()
+
+        # 3. Directores creativos
+        versions = ensure_prompt_versions(db)
+        with _Stage(db, "editorial", rec.id) as st:
+            plan = get_editorial().plan(segments, probe.duration)
+            cost_tracker.llm_tokens(db, plan.usage, recording_id=rec.id)
+            brief = CreativeBrief(
+                recording_id=rec.id, director=plan.director, subject=plan.subject, central_idea=plan.central_idea,
+                target_audience=plan.target_audience, hook=plan.hook, editorial_decision=plan.editorial_decision,
+                reasoning=plan.reasoning, provider=plan.provider,
+                prompt_version_id=versions.get(plan.director).id if versions.get(plan.director) else None,
+            )
+            db.add(brief)
+            db.flush()
+        cuts = validate_proposals(plan.clips, segments, probe.duration) if plan.editorial_decision == "publish" else []
+        if not cuts:
+            rec.status = "no_content"
+            rec.error_message = "Sin fragmentos publicables: " + (plan.reasoning or "")[:500]
+            db.commit()
+            return
+
+        # 4. Render + control de calidad por clip
+        rendered_days = int(retention_config().get("rendered_days", 14))
+        for cut in cuts:
+            p = cut.proposal
+            clip = Clip(recording_id=rec.id, transcript_id=transcript.id, brief_id=brief.id, start_time=cut.start,
+                        end_time=cut.end, selected_text=cut.text, hook=p.hook, topic=p.topic, hook_type=p.hook_type,
+                        narrative_structure=p.narrative_structure, director=plan.director,
+                        editing_style="subtitulos_resaltados", status="rendering")
+            db.add(clip)
+            db.flush()
+            for platform, copy in p.copy.items():
+                db.add(Script(clip_id=clip.id, platform=platform, title=copy.title[:300], description=copy.description,
+                              hashtags=copy.hashtags, spoken_script=cut.text, version=1))
+            db.commit()
+            try:
+                with _Stage(db, "render", rec.id, clip.id) as st:
+                    result = render_clip(src, probe, cut.start, cut.end, segments[cut.first:cut.last + 1],
+                                         workdir, f"clip-{clip.id}")
+                    cost_tracker.compute_seconds(db, "render", result.cpu_seconds, recording_id=rec.id, clip_id=clip.id)
+                with _Stage(db, "quality_control", rec.id, clip.id):
+                    report = inspect_video(result.output)
+                    report["removed_silence_seconds"] = round(result.removed_seconds, 2)
+                    report["face_found"] = result.crop.face_found
+                clip.duration = result.duration
+                clip.qc_report = report
+                clip.storage_key = f"clips/{clip.id}.mp4"
+                clip.thumbnail_key = f"clips/{clip.id}.jpg"
+                storage.put_file(clip.storage_key, result.output, "video/mp4")
+                storage.put_file(clip.thumbnail_key, result.thumbnail, "image/jpeg")
+                cost_tracker.storage_gb_days(db, "rendered_clip", result.output.stat().st_size, rendered_days,
+                                             recording_id=rec.id, clip_id=clip.id)
+                clip.status = "pending_review" if report["passed"] else "qc_failed"
+            except Exception as exc:  # noqa: BLE001 - un clip fallido no detiene a los demás
+                log.exception("Render falló")
+                clip.status = "render_failed"
+                clip.qc_report = {"passed": False, "error": str(exc)[:2000]}
+            db.commit()
+
+        if rec.file_size:
+            cost_tracker.storage_gb_days(db, "original", rec.file_size,
+                                         int(retention_config().get("originals_days", 30)), recording_id=rec.id)
+        rec.status = "processed"
+        _auto_approve(db, rec)
+        db.commit()
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)

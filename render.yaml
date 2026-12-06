@@ -1,0 +1,80 @@
+# Blueprint de Render: https://render.com/docs/blueprint-spec
+# Los secretos (sync: false) se ingresan en el panel de Render, nunca aquí.
+services:
+  - type: web
+    name: videobrain-api
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: STORAGE_BACKEND
+        value: r2
+      - key: PUBLISHING_MODE
+        value: simulated
+      - key: TRANSCRIPTION_PROVIDER
+        value: faster_whisper
+      - key: EDITORIAL_PROVIDER
+        value: claude
+      - key: DATABASE_URL
+        sync: false
+      - key: API_ADMIN_TOKEN
+        sync: false
+      - key: URL_SIGNING_SECRET
+        sync: false
+      - key: TOKEN_ENCRYPTION_KEY
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        value: videobrain
+      - key: ANTHROPIC_API_KEY
+        sync: false
+
+  - type: worker
+    name: videobrain-worker
+    runtime: docker
+    plan: standard        # 2 GB RAM: necesario para faster-whisper "small" + FFmpeg
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    dockerCommand: python -m app.cli worker
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: STORAGE_BACKEND
+        value: r2
+      - key: PUBLISHING_MODE
+        value: simulated
+      - key: TRANSCRIPTION_PROVIDER
+        value: faster_whisper
+      - key: EDITORIAL_PROVIDER
+        value: claude
+      - key: DATABASE_URL
+        sync: false
+      - key: API_ADMIN_TOKEN
+        sync: false
+      - key: URL_SIGNING_SECRET
+        sync: false
+      - key: TOKEN_ENCRYPTION_KEY
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        value: videobrain
+      - key: ANTHROPIC_API_KEY
+        sync: false
