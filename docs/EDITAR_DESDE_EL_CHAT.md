@@ -24,10 +24,13 @@ Si quieres otro corte u otro título, pídelo en el mismo chat: no se vuelve a t
    imágenes. Se transcriben solos, se limpian con la misma cadena de voz y el plan los coloca (`audios`) con una tarjeta o imagen
    a pantalla completa: mientras suenan no sale tu cara, así no hay labios desincronizados. El agente puede escribirte antes
    un **libreto** (`libreto.md`) con las frases exactas que debes grabar. Se usan con `--material trabajo/<nombre>/materiales`.
-4. **Voz limpia:** filtro de viento, reducción de ruido (RNNoise con respaldo FFT), ecualización de claridad,
+4. **Imágenes sueltas y animaciones:** si subes imágenes (con o sin audios), el plan las usa como `image`: a pantalla
+   completa (tapan la cara y sigue tu audio) o en un marco arriba, con zoom o paneo suave y pie de foto. Además el programa
+   anima cifras que suben (`counter`), compara dos valores (`compare`), barras, listas y etiquetas. Todo es opcional.
+5. **Voz limpia:** filtro de viento, reducción de ruido (RNNoise con respaldo FFT), ecualización de claridad,
    nivelación adaptativa y volumen exacto de −14 LUFS en dos pasadas, aunque se grabe muy bajo.
-5. **Ritmo parejo:** mide las palabras por minuto reales y acelera hasta ~185 (tope 1,25×); si habla rápido no toca nada.
-6. Recorta silencios, encuadra 9:16, subtitula con palabra resaltada y revisa la calidad.
+6. **Ritmo parejo:** mide las palabras por minuto reales y acelera hasta ~185 (tope 1,25×); si habla rápido no toca nada.
+7. Recorta silencios, encuadra 9:16, subtitula con palabra resaltada y revisa la calidad.
 
 Los parámetros (objetivo de palabras por minuto, tope de velocidad, limpieza, colores del gancho) están en
 `config/video.yaml`, secciones `audio`, `speed` y `overlays`.

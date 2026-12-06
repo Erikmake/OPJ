@@ -29,7 +29,7 @@ export PYTHONPATH=backend TRANSCRIPTION_PROVIDER=faster_whisper
 más de 10 min, `export WHISPER_MODEL=base` (más rápido, algo menos preciso).
 
 ## 2b. Audios grabados aparte (opcional)
-Si la persona sube **audios sueltos** (por ejemplo el gancho o frases para tramos donde no sale su cara) y/o **imágenes**:
+Si la persona sube **audios sueltos o imágenes** (por ejemplo el gancho o frases para tramos donde no sale su cara) y/o **imágenes**:
 cópialos a `trabajo/<nombre>/materiales/` (los archivos subidos al chat están en `/root/.claude/uploads/…`). Se transcriben
 solos con el mismo comando de abajo (`--material`) y quedan listados en `para_el_agente.md`. Usa el nombre exacto del archivo.
 
@@ -65,6 +65,10 @@ Genera `transcripcion.json` y `para_el_agente.md`. Avísale al usuario cuánto t
   suena justo antes del tramo de `ranges` que empieza en el segmento N, con `card.text` y/o `card.image` a pantalla completa.
   Mientras suena un audio aparte **no sale la cara**. Hazlo cuando la cara no aporta (cifras, mapas, listas) o para repetir
   una frase mal dicha. Usa los nombres exactos; si falta un archivo, el programa rechaza el plan.
+- **Imágenes subidas:** si la persona subió imágenes (sin audio o con él), úsalas como `overlays` de tipo `image`
+  (`file`, `mode`: `fullscreen` tapa la cara y sigue su audio, `card` marco arriba con la cara visible; `motion`; `text`).
+  No siempre habrá imágenes ni audios: usa solo lo que exista. Además puedes usar las animaciones del programa: `counter`
+  (cifra que sube), `compare` (A contra B), `stat`, `bars`, `list`, `label`. Alterna tipos; no repitas el mismo.
 - **Gancho en pantalla y gráficos son obligatorios** (manual de ganchos y gráficos, dentro de `para_el_agente.md`):
   `hook_overlay` (~7 palabras que dicen lo mismo que el gancho hablado) y 3–6 `overlays` (`stat`, `bars`, `list`, `label`)
   con `at_segment` dentro de los tramos. Solo cifras que la persona dijo; si la transcripción de una cifra es

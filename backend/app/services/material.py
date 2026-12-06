@@ -57,11 +57,22 @@ class MaterialLibrary:
             return ""
         for a in self.audios.values():
             lines.append(f"- Audio `{a.name}` ({a.duration:.1f} s): «{a.text}»")
-        for name in self.images:
-            lines.append(f"- Imagen `{name}`")
-        lines += ["", "Usa los audios en el campo `audios` del clip (ver el formato de la respuesta). El nombre del "
-                  "archivo debe ser exactamente el indicado."]
+        for name, path in self.images.items():
+            lines.append(f"- Imagen `{name}`" + (f" ({image_size(path)})" if path else ""))
+        lines += ["", "Los audios van en el campo `audios` del clip y las imágenes como `overlays` de tipo `image` (ver el "
+                  "formato de la respuesta). El nombre del archivo debe ser exactamente el indicado."]
         return "\n".join(lines) + "\n"
+
+
+def image_size(path: Path) -> str:
+    """«640×360 (horizontal)»: ayuda a elegir `fullscreen` (mejor vertical) o `card`."""
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                          "-of", "csv=p=0:s=x", str(path)], capture_output=True, text=True).stdout.strip()
+    try:
+        w, h = (int(x) for x in out.split("x"))
+    except ValueError:
+        return "tamaño desconocido"
+    return f"{w}×{h}, " + ("vertical" if h > w else "horizontal" if w > h else "cuadrada")
 
 
 def audio_duration(path: Path) -> float:

@@ -76,6 +76,9 @@ Se muestran en la franja superior, sin tapar la cara ni los subtítulos. Máximo
 | `bars` | Comparar 2–4 valores dichos por la persona | `title`, `bars: [{label, value, display}]`, `seconds` ≈ 4 |
 | `list` | Pasos o ideas enumeradas (aparecen uno a uno) | `title`, `items` (máx. 4, frases cortas), `seconds` ≈ 5 |
 | `label` | Marcar de qué se habla (p. ej. «Forma 1: …») | `text` (máx. ~8 palabras), `seconds` ≈ 2,5 |
+| `counter` | Una cifra que **sube animada** desde 0 (más llamativa que `stat`) | `value` numérico («1.000», «250», «2,5»), `prefix` («$»), `suffix` («millones», «%»), `label`, `seconds` ≈ 3,5 |
+| `compare` | Dos valores frente a frente (antes/después, con/sin) | `title`, `left` y `right` con `value` y `label`, `seconds` ≈ 4 |
+| `image` | Una **imagen que subió la persona** (foto, mapa, captura) con movimiento suave | `file` (nombre exacto), `mode`, `motion`, `text` (pie de foto), `seconds` ≈ 3 |
 
 Reglas:
 - Solo cifras y datos que la persona **dijo**. No inventes porcentajes, montos ni comparaciones.
@@ -83,6 +86,20 @@ Reglas:
 - Si la transcripción de una cifra es dudosa (palabras mal reconocidas), no la muestres en pantalla.
 - Un video de 40–60 s suele llevar 3–6 elementos visuales. Sin cifras ni listas, usa `label` para marcar los cambios de idea.
 - Cifras largas se acortan («$250 millones», no «doscientos cincuenta millones de pesos»).
+
+### Imágenes subidas (`image`)
+Si la persona subió imágenes (aparecen en «Materiales subidos»), úsalas donde refuercen lo que dice: un mapa cuando habla de un
+lugar, una foto del bien, una captura del dato. No siempre habrá imágenes ni audios: úsalas solo si existen.
+- `mode: "fullscreen"`: la imagen **tapa todo el cuadro** (la cara no se ve) y **sigue sonando el audio original**. Úsalo para
+  imágenes que necesitan verse grandes, o para esconder un corte. Dura 2–4 s.
+- `mode: "card"`: la imagen va en un marco arriba y **la cara se sigue viendo**. Úsalo para apoyos pequeños.
+- `motion`: `zoom_in` (por defecto), `zoom_out`, `pan` (recorre de izquierda a derecha) o `none`. Alterna para que no se repitan.
+- `text`: pie de foto corto (opcional). No pongas una imagen encima del gancho: el programa la retrasa si choca.
+- Nunca uses imágenes que no estén en la lista. Si hace falta una que no hay, pídesela a la persona en vez de inventarla.
+
+### Animaciones que crea el programa (sin subir nada)
+`counter` y `bars` animan la cifra o la barra; `compare` aparece en dos tiempos con «VS»; `list` muestra los puntos uno a uno;
+`stat` y `label` entran con zoom. Alterna tipos para dar variedad: un video de ~50 s suele llevar 3–6 apoyos distintos.
 
 ## 4. Lo que NO decides tú (lo hace el programa)
 Limpieza de ruido y viento, volumen (−14 LUFS), velocidad (se acelera hasta ~185 palabras por minuto, máx. 1,25×),

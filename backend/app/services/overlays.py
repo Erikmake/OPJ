@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 from app.services.captions import _clean, _ts
 
-OVERLAY_TYPES = ("stat", "bars", "list", "label")
+OVERLAY_TYPES = ("stat", "bars", "list", "label", "counter", "compare", "image")
 MAX_ITEMS = 4
 
 CARD_STYLE = "Card"
@@ -296,7 +296,122 @@ def label_events(o: TimedOverlay, cfg: dict, width: int, p: _Palette) -> list[st
     return ev
 
 
-_BUILDERS = {"stat": stat_events, "bars": bars_events, "list": list_events, "label": label_events}
+# ----------------------------------------------------------------------------- cifra que sube (animada)
+def parse_number(text: str) -> tuple[float, int] | None:
+    """«1.000» -> (1000, 0); «2,5» -> (2.5, 1); «250» -> (250, 0). None si no es un número."""
+    t = "".join(ch for ch in str(text).strip() if ch.isdigit() or ch in ".,")
+    if not t or not any(ch.isdigit() for ch in t):
+        return None
+    if "." in t and "," in t:  # «1.234,5»: el punto separa miles y la coma los decimales
+        t = t.replace(".", "").replace(",", ".")
+    elif "," in t:
+        head, _, tail = t.rpartition(",")
+        t = (head + tail) if len(tail) == 3 and head else f"{head}.{tail}"
+    elif "." in t:
+        head, _, tail = t.rpartition(".")
+        t = (head + tail) if len(tail) == 3 and head else f"{head}.{tail}"
+    try:
+        value = float(t)
+    except ValueError:
+        return None
+    return value, (len(t.split(".")[1]) if "." in t else 0)
+
+
+def format_number(value: float, decimals: int) -> str:
+    """Formato chileno: punto para miles y coma para decimales."""
+    s = f"{value:,.{decimals}f}"
+    return s.replace(",", "\0").replace(".", ",").replace("\0", ".")
+
+
+def counter_events(o: TimedOverlay, cfg: dict, width: int, p: _Palette) -> list[str]:
+    zone_y, x, w = int(cfg.get("overlays", {}).get("zone_y", 300)), 90, width - 180
+    parsed = parse_number(o.spec.get("value", ""))
+    if parsed is None:
+        return []
+    target, dec = parsed
+    prefix, suffix = str(o.spec.get("prefix", "")), str(o.spec.get("suffix", ""))
+    label = str(o.spec.get("label", "")).strip()
+    full = f"{prefix}{format_number(target, dec)}{suffix}"
+    vlines, vsize = fit_text(full, w - 80, [150, 130, 110, 96, 84, 72], 1, min_single_size=72)
+    llines, lsize = fit_text(label, w - 80, [54, 48, 42], 2) if label else ([], 0)
+    h = 40 + int(vsize * 1.1) + (len(llines) * int(lsize * 1.2) + 20 if llines else 0) + 30
+    ev = _card_box(x, zone_y, w, h, p, o.start, o.end)
+    # la cifra sube desde 0 con frenado al final (≈14 cuadros por segundo de animación)
+    anim = min(1.4, 0.5 * (o.end - o.start))
+    n = max(2, int(anim * 14))
+    y = zone_y + 30
+    for k in range(n + 1):
+        t0 = o.start + anim * k / n
+        t1 = o.start + anim * (k + 1) / n if k < n else o.end
+        frac = 1 - (1 - k / n) ** 3
+        shown = f"{prefix}{format_number(round(target * frac, dec), dec)}{suffix}"
+        ev.append(_text(x + w / 2 + 6, y, shown, vsize, p.accent, t0, t1, p, anchor=8, outline=4,
+                        fade_in=120 if k == 0 else 0, fade_out=150 if k == n else 0))
+    y += int(vsize * 1.1) + 10
+    for line in llines:
+        ev.append(_text(x + w / 2 + 6, y, line, lsize, p.text, o.start, o.end, p, anchor=8, outline=3))
+        y += int(lsize * 1.2)
+    return ev
+
+
+# ----------------------------------------------------------------------------- comparación A contra B
+def compare_events(o: TimedOverlay, cfg: dict, width: int, p: _Palette) -> list[str]:
+    zone_y, x, w = int(cfg.get("overlays", {}).get("zone_y", 300)), 90, width - 180
+    sides = [o.spec.get("left") or {}, o.spec.get("right") or {}]
+    if not all(str(sd.get("value", "")).strip() for sd in sides):
+        return []
+    title = str(o.spec.get("title", "")).strip()
+    gap = 24
+    pw = (w - gap) // 2
+    sizes = [fit_text(str(sd.get("value", "")), pw - 40, [110, 96, 84, 72, 62, 54], 1, min_single_size=54) for sd in sides]
+    vsize = min(sz for _, sz in sizes)
+    labels = [fit_text(str(sd.get("label", "")), pw - 40, [44, 40, 36], 2) if sd.get("label") else ([], 0) for sd in sides]
+    lsize = min((sz for _, sz in labels if sz), default=40)
+    nlab = max(len(ls) for ls, _ in labels)
+    title_h = 64 if title else 0
+    h = 24 + title_h + int(vsize * 1.1) + (nlab * int(lsize * 1.2) + 14 if nlab else 0) + 28
+    ev = []
+    top = zone_y + title_h
+    if title:
+        ev.append(_text(x + w / 2, zone_y, title, 44, p.accent, o.start, o.end, p, anchor=8, outline=3))
+    for k, sd in enumerate(sides):
+        px = x + k * (pw + gap)
+        t0 = o.start + 0.3 * k
+        ev += _card_box(int(px), top, pw, h, p, t0, o.end)
+        cx, y = px + pw / 2 + 6, top + 24
+        ev.append(_text(cx, y, sizes[k][0][0], vsize, p.accent if k == 1 else p.text, t0, o.end, p, anchor=8, outline=4, pop=True))
+        y += int(vsize * 1.1) + 8
+        for line in labels[k][0]:
+            ev.append(_text(cx, y, line, lsize, p.text, t0, o.end, p, anchor=8, outline=3))
+            y += int(lsize * 1.2)
+    ev.append(_text(x + w / 2, top + h / 2 - 30, "VS", 56, p.accent, o.start + 0.15, o.end, p, anchor=8, outline=6, pop=True,
+                    layer=4))
+    return ev
+
+
+# ----------------------------------------------------------------------------- imágenes subidas por la persona
+IMAGE_CARD_W, IMAGE_CARD_H = 900, 440  # modo «card»: marco con la imagen arriba, la cara sigue visible
+
+
+def image_events(o: TimedOverlay, cfg: dict, width: int, p: _Palette) -> list[str]:
+    """Solo el pie de foto (la imagen misma la compone FFmpeg: ver `video_editor._image_filters`)."""
+    text = str(o.spec.get("text", "")).strip()
+    if not text:
+        return []
+    zone_y, x, w = int(cfg.get("overlays", {}).get("zone_y", 300)), 90, width - 180
+    lines, size = fit_text(text, w - 90, [56, 50, 44], 2)
+    h = 36 + len(lines) * int(size * 1.2) + 8
+    y0 = zone_y + (IMAGE_CARD_H + 46 if o.spec.get("mode") == "card" else 0)
+    ev = _card_box(x, y0, w, h, p, o.start + 0.15, o.end)
+    y = y0 + 24
+    for line in lines:
+        ev.append(_text(x + 50, y, line, size, p.text, o.start + 0.15, o.end, p, outline=0))
+        y += int(size * 1.2)
+    return ev
+
+
+_BUILDERS = {"stat": stat_events, "bars": bars_events, "list": list_events, "label": label_events,
+             "counter": counter_events, "compare": compare_events, "image": image_events}
 
 
 # ----------------------------------------------------------------------------- API
@@ -310,7 +425,20 @@ def default_seconds(spec: dict) -> float:
         return 4.5
     if kind == "list":
         return 1.6 + 1.1 * len(spec.get("items") or [])
+    if kind == "counter":
+        return 3.6
+    if kind == "compare":
+        return 4.2
+    if kind == "image":
+        return 3.0
     return 2.6
+
+
+def overlay_window(o: TimedOverlay, hook_end: float, gap: float, total: float) -> tuple[float, float] | None:
+    """Inicio y fin reales de un gráfico (esperan a que termine el gancho). None si queda demasiado corto."""
+    start = max(o.start, hook_end + gap if hook_end else o.start)
+    end = min(o.end if o.end > start else start + default_seconds(o.spec), total)
+    return (start, end) if end - start >= 0.8 else None
 
 
 def build_overlay_layer(hook: dict | None, timed: list[TimedOverlay], cfg: dict, width: int, total: float,
@@ -331,9 +459,8 @@ def build_overlay_layer(hook: dict | None, timed: list[TimedOverlay], cfg: dict,
         hook_end = min(hook_seconds, total)
         events += hook_events(hook, cfg, width, p, hook_end)
     for o in sorted(timed, key=lambda t: t.start):
-        start = max(o.start, hook_end + gap if hook_end else o.start)
-        end = min(o.end if o.end > start else start + default_seconds(o.spec), total)
-        if end - start < 0.8 or o.spec.get("type") not in _BUILDERS:
+        win = overlay_window(o, hook_end, gap, total)
+        if win is None or o.spec.get("type") not in _BUILDERS:
             continue
-        events += _BUILDERS[o.spec["type"]](TimedOverlay(o.spec, start, end), cfg, width, p)
+        events += _BUILDERS[o.spec["type"]](TimedOverlay(o.spec, *win), cfg, width, p)
     return style, events
