@@ -15,6 +15,9 @@ VideoBrain: editor automático de videos cortos + publicación + aprendizaje. Ve
   (`alembic revision --autogenerate`), probada con upgrade y downgrade. No edites migraciones ya aplicadas.
 - **Fases:** no declares una fase terminada hasta que sus pruebas pasen (`pytest`).
 - No sobrescribas scripts funcionales sin revisarlos. No dupliques responsabilidades.
+- **Edición desde el chat:** si el usuario sube un video o pide editar uno, sigue
+  `.claude/skills/editar-video/SKILL.md`: tú escribes el plan editorial (no uses la API de Claude ni pidas claves).
+  Esto es uso interactivo del plan del usuario; lo prohibido es sacar credenciales de la sesión para automatizar.
 
 ## Comandos
 ```bash
@@ -31,6 +34,7 @@ PYTHONPATH=backend uvicorn app.main:app --reload
 - `backend/app/services/` lógica: `pipeline.py` orquesta; `editorial.py` directores; `video_editor.py` FFmpeg;
   `publishing.py` aprobación e idempotencia; `learning.py` análisis; `queue.py` cola sobre PostgreSQL.
 - `backend/app/integrations/` plataformas (simulada, TikTok, Instagram).
+- `.claude/skills/editar-video/` edición desde el chat (docs/EDITAR_DESDE_EL_CHAT.md).
 - `instructions/` prompts de los directores (versionados automáticamente en `prompt_versions`).
 - `config/*.yaml` parámetros sin secretos.
 

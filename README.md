@@ -27,6 +27,12 @@ Tú grabas videos espontáneos (≈5 min), los subes desde el teléfono o el com
 | 6. Aprendizaje (mediciones, patrones, niveles de confianza) | ✅ Funcional con datos simulados |
 | 7. Producción cloud (Render + Supabase + R2) | ⏳ Pendiente: requiere tus cuentas |
 
+## Editar un video desde el chat (sin API)
+
+Abre un chat de Claude Code en este repositorio, adjunta el video y escribe **/editar-video**. Te entrega los clips
+verticales con subtítulos y los textos para TikTok e Instagram, usando tu plan de Claude. Ver
+[docs/EDITAR_DESDE_EL_CHAT.md](docs/EDITAR_DESDE_EL_CHAT.md).
+
 ## Probarlo en 5 minutos (en tu computador o en Codex/Claude Code)
 
 ```bash
@@ -59,4 +65,4 @@ TEST_DATABASE_URL=postgresql+psycopg://... pytest          # PostgreSQL real
 - [docs/TESTING.md](docs/TESTING.md) — qué se prueba.
 - [docs/USO.md](docs/USO.md) — guía para el día a día (sin programar).
 - [docs/MODO_ASISTIDO.md](docs/MODO_ASISTIDO.md) — publicar sin API y avisos por Telegram.
-- [docs/PRUEBA_REAL.md](docs/PRUEBA_REAL.md) — medir tokens y costo con un video real.
+- [docs/EDITAR_DESDE_EL_CHAT.md](docs/EDITAR_DESDE_EL_CHAT.md) — editar videos desde el chat de Claude Code (sin API) y medir consumo.

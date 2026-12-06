@@ -6,6 +6,8 @@ lo que garantiza que los cortes caigan en frases realmente dichas y que no se in
 Proveedores:
 - heuristic: sin IA, determinista y gratuito (pruebas y respaldo si la API falla).
 - claude: Claude API (Anthropic) con salida estructurada validada.
+- agente: el plan lo escribe el agente de Claude Code en una conversación (usa el plan del usuario, sin API);
+  ver docs/EDITAR_DESDE_EL_CHAT.md.
 """
 from __future__ import annotations
 
@@ -13,9 +15,10 @@ import hashlib
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Protocol
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from app.config import INSTRUCTIONS_DIR, directors_config, get_settings, video_config
 from app.services.transcription import Segment
@@ -193,6 +196,47 @@ class _PlanModel(BaseModel):
     clips: list[_ClipModel]
 
 
+def system_prompt() -> str:
+    """Instrucciones completas del equipo editorial (las mismas para la API y para el agente del chat)."""
+    b = prompt_bundle()
+    specialists = "\n\n".join(f"## Especialista `{k}`\n{v}" for k, v in b.items()
+                              if k not in ("ejecutivo", "manual_de_voz", "manual_edicion"))
+    cfg = video_config()["clips"]
+    return (
+        "Eres el equipo editorial de VideoBrain: un director ejecutivo y sus especialistas.\n\n"
+        f"# Director ejecutivo\n{b['ejecutivo']}\n\n{specialists}\n\n"
+        f"# Manual de voz\n{b['manual_de_voz']}\n\n# Manual de edición\n{b['manual_edicion']}\n\n"
+        "# Formato de la respuesta\n"
+        f"- `director` debe ser uno de: {', '.join(director_names())}.\n"
+        "- `editorial_decision`: `publish` si hay al menos un clip publicable, si no `discard` (y `clips` vacío).\n"
+        "- Cada clip es un rango **inclusivo** de índices de segmentos [first_segment, last_segment] de la transcripción.\n"
+        f"- Duración de cada clip: idealmente {cfg['target_min']}–{cfg['target_max']} s, nunca más de {cfg['max_duration']} s, "
+        f"mínimo {cfg['min_duration']} s. Los clips no se solapan. Máximo {cfg['max_clips_per_recording']} clips.\n"
+        "- `hook` debe ser una frase literal (o casi literal) del primer segmento del clip.\n"
+        "- `hook_type`: pregunta | error_comun | cifra | historia | opinion | afirmacion.\n"
+        "- `narrative_structure`: problema_solucion | historia | lista | opinion | explicacion.\n"
+        "- Títulos, descripciones y hashtags en español, siguiendo el manual de voz; adapta el tono a cada plataforma."
+    )
+
+
+def format_segments(segments: list[Segment], duration: float) -> str:
+    lines = [f"[{i}] ({s.start:.1f}–{s.end:.1f}s) {s.text.strip()}" for i, s in enumerate(segments)]
+    return f"Duración total: {duration:.1f} s. Transcripción por segmentos:\n\n" + "\n".join(lines)
+
+
+def _to_plan(p: _PlanModel, provider: str, usage: dict) -> EditorialPlan:
+    clips = [
+        ClipProposal(
+            c.first_segment, c.last_segment, c.hook, c.topic, c.hook_type, c.narrative_structure, c.reasoning,
+            {"tiktok": PlatformCopy(**c.tiktok.model_dump()), "instagram": PlatformCopy(**c.instagram.model_dump())},
+        )
+        for c in p.clips
+    ]
+    director = p.director if p.director in director_names() else "observador"
+    return EditorialPlan(director, p.subject, p.central_idea, p.target_audience, p.hook,
+                         p.editorial_decision, p.reasoning, clips, provider, usage)
+
+
 class ClaudeEditorial:
     name = "claude"
 
@@ -203,32 +247,10 @@ class ClaudeEditorial:
         self.model = model
         self.effort = effort
 
-    def _system(self) -> str:
-        b = prompt_bundle()
-        specialists = "\n\n".join(f"## Especialista `{k}`\n{v}" for k, v in b.items()
-                                  if k not in ("ejecutivo", "manual_de_voz", "manual_edicion"))
-        cfg = video_config()["clips"]
-        return (
-            "Eres el equipo editorial de VideoBrain: un director ejecutivo y sus especialistas.\n\n"
-            f"# Director ejecutivo\n{b['ejecutivo']}\n\n{specialists}\n\n"
-            f"# Manual de voz\n{b['manual_de_voz']}\n\n# Manual de edición\n{b['manual_edicion']}\n\n"
-            "# Formato de la respuesta\n"
-            f"- `director` debe ser uno de: {', '.join(director_names())}.\n"
-            "- `editorial_decision`: `publish` si hay al menos un clip publicable, si no `discard` (y `clips` vacío).\n"
-            "- Cada clip es un rango **inclusivo** de índices de segmentos [first_segment, last_segment] de la transcripción.\n"
-            f"- Duración de cada clip: idealmente {cfg['target_min']}–{cfg['target_max']} s, nunca más de {cfg['max_duration']} s, "
-            f"mínimo {cfg['min_duration']} s. Los clips no se solapan. Máximo {cfg['max_clips_per_recording']} clips.\n"
-            "- `hook` debe ser una frase literal (o casi literal) del primer segmento del clip.\n"
-            "- `hook_type`: pregunta | error_comun | cifra | historia | opinion | afirmacion.\n"
-            "- `narrative_structure`: problema_solucion | historia | lista | opinion | explicacion.\n"
-            "- Títulos, descripciones y hashtags en español, siguiendo el manual de voz; adapta el tono a cada plataforma."
-        )
-
     def plan(self, segments: list[Segment], duration: float) -> EditorialPlan:
         import anthropic
 
-        lines = [f"[{i}] ({s.start:.1f}–{s.end:.1f}s) {s.text.strip()}" for i, s in enumerate(segments)]
-        user = f"Duración total: {duration:.1f} s. Transcripción por segmentos:\n\n" + "\n".join(lines)
+        user = format_segments(segments, duration)
         try:
             response = self.client.beta.messages.parse(
                 model=self.model,
@@ -236,7 +258,7 @@ class ClaudeEditorial:
                 betas=["server-side-fallback-2026-07-01"],
                 fallbacks="default",
                 output_config={"effort": self.effort},
-                system=self._system(),
+                system=system_prompt(),
                 messages=[{"role": "user", "content": user}],
                 output_format=_PlanModel,
             )
@@ -252,19 +274,54 @@ class ClaudeEditorial:
         p: _PlanModel = response.parsed_output
         usage = {"model": response.model, "input_tokens": response.usage.input_tokens,
                  "output_tokens": response.usage.output_tokens}
-        clips = [
-            ClipProposal(
-                c.first_segment, c.last_segment, c.hook, c.topic, c.hook_type, c.narrative_structure, c.reasoning,
-                {"tiktok": PlatformCopy(**c.tiktok.model_dump()), "instagram": PlatformCopy(**c.instagram.model_dump())},
-            )
-            for c in p.clips
-        ]
-        director = p.director if p.director in director_names() else "observador"
-        return EditorialPlan(director, p.subject, p.central_idea, p.target_audience, p.hook,
-                             p.editorial_decision, p.reasoning, clips, self.name, usage)
+        return _to_plan(p, self.name, usage)
+
+
+# ----------------------------------------------------------------------------- agente (chat de Claude Code)
+class PlanFileError(ValueError):
+    pass
+
+
+class PlanFileEditorial:
+    """Lee el plan que escribió el agente de Claude Code (mismo formato JSON que la salida de la API)."""
+
+    name = "agente"
+
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+
+    def plan(self, segments: list[Segment], duration: float) -> EditorialPlan:
+        try:
+            p = _PlanModel.model_validate_json(self.path.read_text(encoding="utf-8"))
+        except FileNotFoundError as exc:
+            raise PlanFileError(f"No existe el plan {self.path}") from exc
+        except ValidationError as exc:
+            raise PlanFileError(f"El plan {self.path} no tiene el formato esperado: {exc}") from exc
+        bad = [c for c in p.clips if not (0 <= c.first_segment <= c.last_segment < len(segments))]
+        if bad:
+            raise PlanFileError(f"Rangos de segmentos fuera de la transcripción (0–{len(segments) - 1}): "
+                                + ", ".join(f"[{c.first_segment}, {c.last_segment}]" for c in bad))
+        return _to_plan(p, self.name, {})
+
+
+def plan_template() -> dict:
+    """Ejemplo del JSON que debe escribir el agente."""
+    copy = {"title": "…", "description": "…", "hashtags": ["#…"]}
+    return {
+        "director": director_names()[0], "subject": "…", "central_idea": "…", "target_audience": "…", "hook": "…",
+        "editorial_decision": "publish", "reasoning": "…",
+        "clips": [{"first_segment": 0, "last_segment": 5, "hook": "…", "topic": "…", "hook_type": "afirmacion",
+                   "narrative_structure": "explicacion", "reasoning": "…", "tiktok": copy, "instagram": copy}],
+    }
 
 
 _provider: EditorialProvider | None = None
+
+
+def set_editorial(provider: EditorialProvider | None) -> None:
+    """Fija el proveedor (p. ej. el plan del agente para una ejecución de la línea de comandos)."""
+    global _provider
+    _provider = provider
 
 
 def get_editorial() -> EditorialProvider:

@@ -3,6 +3,7 @@
 Proveedores:
 - faster_whisper: local, sin costo por token; necesita CPU/RAM (modelo "small" ≈ 1–2 GB RAM).
 - fake: para pruebas automáticas; si existe `<video>.transcript.json` lo usa, si no genera texto de relleno.
+- guardada: reutiliza una transcripción ya hecha (`python -m app.cli transcribe`), para no transcribir dos veces.
 """
 from __future__ import annotations
 
@@ -105,6 +106,17 @@ class FakeTranscriber:
         return TranscriptResult("es", segs, self.name)
 
 
+def _decode_audio(path: Path, rate: int = 16000):  # pragma: no cover - solo con faster-whisper
+    """Audio mono 16 kHz con FFmpeg: evita depender de la versión de PyAV que trae faster-whisper."""
+    import subprocess
+
+    import numpy as np
+
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", str(rate),
+                          "-f", "s16le", "-"], check=True, capture_output=True).stdout
+    return np.frombuffer(raw, np.int16).astype(np.float32) / 32768.0
+
+
 class FasterWhisperTranscriber:
     name = "faster_whisper"
 
@@ -117,7 +129,7 @@ class FasterWhisperTranscriber:
 
     def transcribe(self, path: Path, duration: float) -> TranscriptResult:  # pragma: no cover - modelo real
         segments, info = self.model.transcribe(
-            str(path), language="es", word_timestamps=True, vad_filter=True, beam_size=5
+            _decode_audio(path), language="es", word_timestamps=True, vad_filter=True, beam_size=5
         )
         out = []
         for s in segments:
@@ -126,7 +138,31 @@ class FasterWhisperTranscriber:
         return TranscriptResult(info.language or "es", out, self.name)
 
 
+class SavedTranscriber:
+    """Devuelve una transcripción guardada en JSON por `app.cli transcribe`."""
+
+    def __init__(self, path: str | Path):
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        self.result = TranscriptResult(data.get("language", "es"), [Segment.from_dict(x) for x in data["segments"]],
+                                       data.get("provider", "guardada"))
+        self.name = self.result.provider
+
+    def transcribe(self, path: Path, duration: float) -> TranscriptResult:
+        return self.result
+
+
+def save_transcript(result: TranscriptResult, path: Path) -> None:
+    path.write_text(json.dumps({"language": result.language, "provider": result.provider,
+                                "segments": [s.to_dict() for s in result.segments]}, ensure_ascii=False, indent=1),
+                    encoding="utf-8")
+
+
 _transcriber: Transcriber | None = None
+
+
+def set_transcriber(transcriber: Transcriber | None) -> None:
+    global _transcriber
+    _transcriber = transcriber
 
 
 def get_transcriber() -> Transcriber:

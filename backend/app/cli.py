@@ -3,6 +3,11 @@
   python -m app.cli worker            # trabajador permanente
   python -m app.cli worker --once     # vacía la cola una vez y termina
   python -m app.cli process archivo1.mp4 archivo2.mov   # procesa archivos locales de punta a punta
+
+  # Edición desde el chat de Claude Code (el agente hace de director editorial, sin API):
+  python -m app.cli transcribe video.mp4 --out trabajo/video        # transcripción + instrucciones para el agente
+  python -m app.cli process video.mp4 --transcript trabajo/video/transcripcion.json \
+      --plan trabajo/video/plan.json --export salida/video           # corta, edita y deja los clips y textos
   python -m app.cli cleanup [--dry-run]
   python -m app.cli learn
   python -m app.cli seed-demo         # crea cuentas simuladas de TikTok e Instagram
@@ -13,20 +18,87 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 
 from sqlalchemy import func, select
 
-from app.database.models import Account, Clip, CostEvent, ProcessingRun, Recording
+from app.database.models import Account, Clip, CostEvent, ProcessingRun, Recording, Script
 from app.database.session import get_sessionmaker
-from app.services import queue
+from app.services import editorial, media, queue, transcription
 from app.services.learning import recommendations, run_learning
 from app.services.retention import cleanup
 from app.services.storage import get_storage
 from app.workers.runner import HANDLERS, run_forever, tick
 
 
-def cmd_process(files: list[str]) -> int:
+def cmd_transcribe(video: str, out: str) -> int:
+    src, outdir = Path(video), Path(out)
+    if not src.exists():
+        print(f"No existe: {video}", file=sys.stderr)
+        return 1
+    outdir.mkdir(parents=True, exist_ok=True)
+    info = media.probe(src)
+    t0 = time.monotonic()
+    result = transcription.get_transcriber().transcribe(src, info.duration)
+    secs = time.monotonic() - t0
+    transcription.save_transcript(result, outdir / "transcripcion.json")
+    plan_path = outdir / "plan.json"
+    brief = (
+        "# Encargo para el agente editorial\n\n"
+        "Lee todo este archivo, decide qué publicar y escribe el plan en JSON (solo JSON, sin comentarios) en "
+        f"`{plan_path}`. Luego ejecuta el comando `process` indicado en `.claude/skills/editar-video/SKILL.md`.\n\n"
+        "## Ejemplo de formato del plan\n```json\n"
+        + json.dumps(editorial.plan_template(), ensure_ascii=False, indent=2)
+        + "\n```\n\n---\n\n" + editorial.system_prompt()
+        + "\n\n---\n\n# Grabación\n" + editorial.format_segments(result.segments, info.duration) + "\n"
+    )
+    (outdir / "para_el_agente.md").write_text(brief, encoding="utf-8")
+    print(json.dumps({"video": src.name, "duration_min": round(info.duration / 60, 2),
+                      "transcription_provider": result.provider, "transcription_seconds": round(secs, 1),
+                      "segments": len(result.segments), "words": len(result.full_text.split()),
+                      "brief": str(outdir / "para_el_agente.md"), "plan_expected_at": str(plan_path)},
+                     ensure_ascii=False, indent=2))
+    return 0
+
+
+def _export(db, rid, outdir: Path) -> list[str]:
+    """Copia los clips terminados a una carpeta con sus textos listos para pegar."""
+    outdir.mkdir(parents=True, exist_ok=True)
+    storage = get_storage()
+    clips = db.scalars(select(Clip).where(Clip.recording_id == rid, Clip.storage_key.is_not(None))
+                       .order_by(Clip.start_time)).all()
+    lines, files = [f"# Clips de {db.get(Recording, rid).original_filename}\n"], []
+    for n, c in enumerate(clips, 1):
+        target = outdir / f"clip-{n}.mp4"
+        storage.download_to(c.storage_key, target)
+        files.append(str(target))
+        qc = c.qc_report or {}
+        lines.append(f"## Clip {n} · {c.duration or 0:.0f} s · {'QC ok' if qc.get('passed') else 'QC con problemas'}")
+        lines.append(f"Original {c.start_time:.1f}–{c.end_time:.1f} s · gancho: «{c.hook}»\n")
+        for sc in db.scalars(select(Script).where(Script.clip_id == c.id).order_by(Script.platform)):
+            lines.append(f"### {sc.platform}\n**{sc.title}**\n\n{sc.description}\n\n{' '.join(sc.hashtags or [])}\n")
+    (outdir / "textos.md").write_text("\n".join(lines), encoding="utf-8")
+    files.append(str(outdir / "textos.md"))
+    return files
+
+
+def cmd_process(files: list[str], transcript: str | None = None, plan: str | None = None,
+                export: str | None = None) -> int:
+    if (transcript or plan or export) and len(files) != 1:
+        print("--transcript, --plan y --export se usan con un solo video", file=sys.stderr)
+        return 1
+    if transcript:
+        transcription.set_transcriber(transcription.SavedTranscriber(transcript))
+    if plan:
+        provider = editorial.PlanFileEditorial(plan)
+        segs = transcription.get_transcriber().transcribe(Path(files[0]), 0).segments
+        try:  # se valida antes de encolar: un plan mal escrito no debe entrar en reintentos
+            provider.plan(segs, 0)
+        except editorial.PlanFileError as exc:
+            print(f"Plan inválido: {exc}", file=sys.stderr)
+            return 1
+        editorial.set_editorial(provider)
     storage = get_storage()
     with get_sessionmaker()() as db:
         ids = []
@@ -66,6 +138,8 @@ def cmd_process(files: list[str]) -> int:
                         "clips": [{"id": str(c.id), "status": c.status, "duration": c.duration, "hook": c.hook,
                                    "file": c.storage_key, "qc_passed": (c.qc_report or {}).get("passed")}
                                   for c in clips]})
+        if export:
+            out[0]["exported"] = _export(db, ids[0], Path(export))
         print(json.dumps(out, ensure_ascii=False, indent=2))
     return 0
 
@@ -89,6 +163,12 @@ def main(argv: list[str] | None = None) -> int:
     w.add_argument("--once", action="store_true")
     p = sub.add_parser("process")
     p.add_argument("files", nargs="+")
+    p.add_argument("--transcript", help="transcripcion.json de `transcribe` (no vuelve a transcribir)")
+    p.add_argument("--plan", help="plan.json escrito por el agente (proveedor editorial `agente`)")
+    p.add_argument("--export", help="carpeta donde dejar clip-N.mp4 y textos.md")
+    t = sub.add_parser("transcribe")
+    t.add_argument("video")
+    t.add_argument("--out", required=True)
     c = sub.add_parser("cleanup")
     c.add_argument("--dry-run", action="store_true")
     sub.add_parser("learn")
@@ -103,7 +183,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         run_forever()
     elif args.cmd == "process":
-        return cmd_process(args.files)
+        return cmd_process(args.files, args.transcript, args.plan, args.export)
+    elif args.cmd == "transcribe":
+        return cmd_transcribe(args.video, args.out)
     elif args.cmd == "cleanup":
         with get_sessionmaker()() as db:
             print(json.dumps(cleanup(db, dry_run=args.dry_run), indent=2))

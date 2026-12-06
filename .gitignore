@@ -21,7 +21,9 @@ venv/
 .ruff_cache/
 *.egg-info/
 
-# Video temporal
+# Video temporal y carpetas de edición desde el chat
+trabajo/
+salida/
 *.mp4
 *.mov
 *.m4v

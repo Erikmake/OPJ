@@ -17,7 +17,7 @@
 | Scripts | Un solo CLI (`python -m app.cli …`) en vez de 7 scripts sueltos | Evita duplicar lógica: el CLI llama a los mismos servicios que la API. |
 | Selección de fragmentos | El modelo elige **rangos de segmentos** de la transcripción, no tiempos libres | Garantiza que no se inventen frases y que los cortes caigan entre frases. |
 | Encuadre | Mediana de la posición del rostro → recorte estático | Estable (sin saltos). El seguimiento dinámico puede añadirse después. |
-| Proveedor de IA | Interfaz intercambiable: `heuristic` (gratis, sin IA) y `claude` (API) | Cumple la regla de no usar la suscripción de Codex/Claude Code como API. |
+| Proveedor de IA | Interfaz intercambiable: `heuristic` (gratis, sin IA), `claude` (API) y `agente` (plan escrito por Claude Code en el chat) | El trabajador automático usa la API; desde el chat se usa el plan del usuario de forma interactiva, sin sacar credenciales. |
 
 ## Flujo de una grabación
 1. `POST /api/uploads/presign` → URL firmada; el navegador sube directo a R2 (el video no pasa por la API).

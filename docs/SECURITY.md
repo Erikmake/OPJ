@@ -11,4 +11,5 @@
   "password" se ocultan automáticamente.
 - **Publicación**: modo simulado por defecto; publicación automática desactivada por cuenta salvo habilitación explícita.
 - **Prohibido**: automatización de navegador con contraseñas de redes sociales, o usar credenciales de sesión de
-  Codex/Claude Code como API de producción.
+  Codex/Claude Code como API de producción. Sí está permitido editar desde un chat de Claude Code, donde el usuario
+  pide la edición y el agente escribe el plan (`docs/EDITAR_DESDE_EL_CHAT.md`).
