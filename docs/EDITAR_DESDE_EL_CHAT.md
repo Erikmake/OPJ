@@ -13,11 +13,30 @@ El agente sigue `.claude/skills/editar-video/SKILL.md` y te entrega `clip-1.mp4`
 (títulos, descripciones y hashtags para TikTok e Instagram). Publicas tú desde la app (modo asistido).
 Si quieres otro corte u otro título, pídelo en el mismo chat: no se vuelve a transcribir.
 
+## Qué hace la edición (un solo video, listo para publicar)
+1. **Une los mejores tramos** de la grabación, en el orden original, en un único video de ≤ 60 s.
+2. **Gancho en pantalla de 2 s** desde el primer cuadro y **gráficos animados** (cifras, barras, listas, etiquetas)
+   sincronizados con lo que se dice. Los escribe el agente en `plan.json` (`hook_overlay`, `overlays`); el manual
+   está en `instructions/manual_ganchos_y_graficos.md`.
+3. **Voz limpia:** filtro de viento, reducción de ruido (RNNoise con respaldo FFT), ecualización de claridad,
+   nivelación adaptativa y volumen exacto de −14 LUFS en dos pasadas, aunque se grabe muy bajo.
+4. **Ritmo parejo:** mide las palabras por minuto reales y acelera hasta ~185 (tope 1,25×); si habla rápido no toca nada.
+5. Recorta silencios, encuadra 9:16, subtitula con palabra resaltada y revisa la calidad.
+
+Los parámetros (objetivo de palabras por minuto, tope de velocidad, limpieza, colores del gancho) están en
+`config/video.yaml`, secciones `audio`, `speed` y `overlays`.
+
+## Preparación automática
+`scripts/setup_editor.sh` deja la máquina lista (FFmpeg, dependencias, modelo de ruido en `models/`, Whisper,
+migraciones) y `python -m app.cli doctor` lo verifica. En las sesiones de la nube lo ejecuta solo el hook
+`.claude/hooks/session-start.sh` (solo cuando `CLAUDE_CODE_REMOTE=true`); la primera vez tarda ~30 s y luego ~6 s.
+Para que quede en la imagen del entorno, también puedes pegar `bash scripts/setup_editor.sh --quiet` como script de
+preparación del entorno en la configuración de Claude Code.
+
 ## Qué pasa por dentro
 ```bash
-pip install -r requirements-worker.txt
+bash scripts/setup_editor.sh
 export PYTHONPATH=backend TRANSCRIPTION_PROVIDER=faster_whisper
-alembic upgrade head
 python -m app.cli transcribe video.mp4 --out trabajo/video          # transcripción local + encargo para el agente
 #   → el agente lee trabajo/video/para_el_agente.md y escribe trabajo/video/plan.json
 python -m app.cli process video.mp4 --transcript trabajo/video/transcripcion.json \
@@ -34,7 +53,7 @@ clips idénticos y se pueden comparar.
 | Decisión editorial (agente) | lo que tarde el chat en leer ~9,6 mil caracteres y escribir el plan |
 | Render + control de calidad de 3 clips (53 s, 37 s, 35 s) | 47 s |
 
-Para 5 minutos, espera ~1 min de transcripción y ~1,5 min de render. Con voz real la transcripción es mejor que
+Para 5 minutos, espera ~1 min de transcripción y ~1–2 min de render (el render ahora hace una pasada extra de audio, de pocos segundos). Con voz real la transcripción es mejor que
 con voz sintética.
 
 ## Consumo

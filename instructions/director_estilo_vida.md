@@ -8,3 +8,7 @@ Busca fragmentos que:
 - Sean honestos (incluidos fracasos), no perfección artificial.
 
 Evita consejos médicos o nutricionales específicos.
+
+## Gancho y gráficos
+- Gancho en pantalla: la frase honesta o el hábito («Fallé 3 veces antes de lograrlo», «Mi rutina a las 6 AM»).
+- `list` para hábitos; `stat` para días, repeticiones o resultados dichos; `label` para marcar el aprendizaje final.

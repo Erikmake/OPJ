@@ -9,3 +9,8 @@ Busca fragmentos que:
 
 Ganchos que suelen funcionar: "El error que más plata le cuesta a una pyme…", "Nadie te dice esto cuando emprendes…".
 Evita: frases motivacionales vacías, promesas de dinero fácil.
+
+## Gancho y gráficos
+- Gancho en pantalla: la cifra o el error («El error que más plata le cuesta a una pyme», «Pierdes 20 % sin saberlo»).
+- `stat` para montos, márgenes, plazos y porcentajes; `bars` para comparar dos o tres escenarios dichos por la persona;
+  `list` para pasos o errores enumerados.

@@ -1,0 +1,304 @@
+"""Gancho de los primeros segundos y gráficos animados (cifras, barras, listas, etiquetas), dibujados con ASS.
+
+Todo se quema en el video junto con los subtítulos, sin imágenes externas. Los tiempos que llegan aquí ya están
+en el tiempo del video final (después de recortar silencios y acelerar).
+
+Distribución vertical (1080×1920): arriba queda libre la interfaz de TikTok/Instagram, los gráficos van en una
+franja superior (`zone_y`, por defecto 300 px) y los subtítulos abajo, así no se tapan entre sí ni con la cara.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from app.services.captions import _clean, _ts
+
+OVERLAY_TYPES = ("stat", "bars", "list", "label")
+MAX_ITEMS = 4
+
+CARD_STYLE = "Card"
+
+
+@dataclass
+class TimedOverlay:
+    spec: dict
+    start: float
+    end: float
+
+
+@dataclass
+class _Palette:
+    accent: str
+    text: str
+    outline: str
+    card: str
+    card_alpha: str
+    bar_bg: str
+
+
+def _palette(cfg: dict, ov_cfg: dict) -> _Palette:
+    def bgr(code: str) -> str:  # "&H00BBGGRR" -> "&HBBGGRR&"
+        return "&H" + code.replace("&H", "")[-6:] + "&"
+
+    return _Palette(
+        accent=bgr(ov_cfg.get("accent_color", cfg.get("captions", {}).get("highlight_color", "&H0000E5FF"))),
+        text=bgr(ov_cfg.get("text_color", "&H00FFFFFF")),
+        outline=bgr(ov_cfg.get("outline_color", "&H00000000")),
+        card=bgr(ov_cfg.get("card_color", "&H00281C14")),
+        card_alpha=str(ov_cfg.get("card_alpha", "&H30&")),
+        bar_bg=bgr(ov_cfg.get("bar_bg_color", "&H00604A3A")),
+    )
+
+
+# ----------------------------------------------------------------------------- utilidades de texto
+def _greedy(text: str, max_chars: int) -> list[str]:
+    lines, cur = [], ""
+    for word in text.split():
+        if cur and len(cur) + 1 + len(word) > max_chars:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = f"{cur} {word}".strip()
+    if cur:
+        lines.append(cur)
+    return lines or [""]
+
+
+def wrap(text: str, max_chars: int) -> list[str]:
+    """Reparte el texto en líneas de hasta `max_chars` sin cortar palabras y sin dejar una palabra suelta:
+    con el mismo número de líneas que el reparto simple, las deja lo más parejas posible."""
+    words = text.split()
+    n = len(_greedy(text, max_chars))
+    if n < 2 or len(words) < 2:
+        return _greedy(text, max_chars)
+    target = len(" ".join(words)) / n
+    INF = float("inf")
+    memo: dict[tuple[int, int], tuple[float, list[str]]] = {}
+
+    def best(i: int, k: int) -> tuple[float, list[str]]:
+        if (i, k) in memo:
+            return memo[(i, k)]
+        if k == 1:
+            line = " ".join(words[i:])
+            res = ((len(line) - target) ** 2, [line]) if len(line) <= max_chars else (INF, [])
+        else:
+            res = (INF, [])
+            for j in range(i + 1, len(words) - k + 2):
+                line = " ".join(words[i:j])
+                if len(line) > max_chars:
+                    break
+                rest_cost, rest = best(j, k - 1)
+                cost = (len(line) - target) ** 2 + rest_cost
+                if cost < res[0]:
+                    res = (cost, [line] + rest)
+        memo[(i, k)] = res
+        return res
+
+    cost, lines = best(0, n)
+    return lines if cost < INF else _greedy(text, max_chars)
+
+
+def fit_text(text: str, width_px: int, sizes: list[int], max_lines: int, min_single_size: int = 0) -> tuple[list[str], int]:
+    """Mayor tamaño de letra con el que el texto cabe en `max_lines` líneas (ancho medio de DejaVu Bold ≈ 0,64 em).
+
+    `min_single_size`: si cabe en una línea con ese tamaño o más, se prefiere una sola línea (tarjetas más bajas)."""
+    best = (wrap(text, 8), sizes[-1])
+    if min_single_size:
+        for size in sizes:
+            if size >= min_single_size and len(_greedy(text, max(4, int(width_px / (0.64 * size))))) == 1:
+                return [text], size
+    for size in sizes:
+        lines = wrap(text, max(4, int(width_px / (0.64 * size))))
+        if len(lines) <= max_lines:
+            return lines, size
+        best = (lines, size)
+    return best[0][:max_lines], best[1]
+
+
+# ----------------------------------------------------------------------------- primitivas ASS
+def _rect(x: float, y: float, w: float, h: float, color: str, start: float, end: float, *, alpha: str = "&H00&",
+          layer: int = 1, fade_in: int = 120, fade_out: int = 150, grow_ms: int = 0) -> str:
+    grow = f"\\fscx1\\t(0,{grow_ms},\\fscx100)" if grow_ms else ""
+    tags = (f"{{\\an7\\pos({x:.0f},{y:.0f})\\bord0\\shad0\\1c{color}\\1a{alpha}\\fad({fade_in},{fade_out}){grow}\\p1}}"
+            f"m 0 0 l {w:.0f} 0 {w:.0f} {h:.0f} 0 {h:.0f}{{\\p0}}")
+    return f"Dialogue: {layer},{_ts(start)},{_ts(end)},{CARD_STYLE},,0,0,0,,{tags}"
+
+
+def _text(x: float, y: float, text: str, size: int, color: str, start: float, end: float, p: _Palette, *,
+          anchor: int = 7, bold: bool = True, outline: int = 0, layer: int = 2, pop: bool = False,
+          fade_in: int = 120, fade_out: int = 150, spacing: int = 0) -> str:
+    anim = "\\fscx70\\fscy70\\t(0,220,\\fscx100\\fscy100)" if pop else ""
+    tags = (f"{{\\an{anchor}\\pos({x:.0f},{y:.0f})\\fs{size}\\b{1 if bold else 0}\\1c{color}\\3c{p.outline}"
+            f"\\bord{outline}\\shad0\\fsp{spacing}\\fad({fade_in},{fade_out}){anim}}}")
+    return f"Dialogue: {layer},{_ts(start)},{_ts(end)},{CARD_STYLE},,0,0,0,,{tags}{_clean(text)}"
+
+
+def _highlight(line: str, word: str | None, p: _Palette) -> str:
+    """Pinta de color de acento la palabra o cifra destacada (coincidencia sin distinguir mayúsculas)."""
+    if not word:
+        return _clean(line)
+    clean, w = _clean(line), _clean(word)
+    i = clean.lower().find(w.lower())
+    if i < 0:
+        return clean
+    return clean[:i] + f"{{\\1c{p.accent}}}" + clean[i:i + len(w)] + f"{{\\1c{p.text}}}" + clean[i + len(w):]
+
+
+# ----------------------------------------------------------------------------- gancho (primeros segundos)
+def hook_events(hook: dict, cfg: dict, width: int, p: _Palette, end: float) -> list[str]:
+    ov = cfg.get("overlays", {})
+    text = (hook.get("text") or "").strip()
+    if not text:
+        return []
+    zone_y = int(ov.get("zone_y", 300))
+    lines, size = fit_text(text, width - 160, [112, 100, 90, 80, 70, 62], 3)
+    kicker = (hook.get("kicker") or "").strip().upper()
+    line_h = int(size * 1.12)
+    pad = 36
+    kicker_h = 62 if kicker else 0
+    height = pad + kicker_h + line_h * len(lines) + pad
+    ev = [
+        _rect(0, zone_y, width, height, p.card, 0.0, end, alpha=p.card_alpha, layer=1, fade_in=0, fade_out=200),
+        _rect(0, zone_y, width, 10, p.accent, 0.0, end, layer=2, fade_in=0, fade_out=200),
+        _rect(0, zone_y + height - 10, width, 10, p.accent, 0.0, end, layer=2, fade_in=0, fade_out=200),
+    ]
+    y = zone_y + pad
+    if kicker:
+        ev.append(_text(width / 2, y, kicker, 40, p.accent, 0.0, end, p, anchor=8, outline=0, spacing=4,
+                        fade_in=0, fade_out=200))
+        y += kicker_h
+    for line in lines:
+        body = _highlight(line, hook.get("highlight"), p)
+        tags = (f"{{\\an8\\pos({width / 2:.0f},{y:.0f})\\fs{size}\\b1\\1c{p.text}\\3c{p.outline}\\bord8\\shad0"
+                f"\\fad(0,200)\\fscx80\\fscy80\\t(0,200,\\fscx100\\fscy100)}}")
+        ev.append(f"Dialogue: 3,{_ts(0.0)},{_ts(end)},{CARD_STYLE},,0,0,0,,{tags}{body}")
+        y += line_h
+    return ev
+
+
+# ----------------------------------------------------------------------------- gráficos
+def _card_box(x: int, y: int, w: int, h: int, p: _Palette, start: float, end: float) -> list[str]:
+    return [
+        _rect(x, y, w, h, p.card, start, end, alpha=p.card_alpha, layer=1),
+        _rect(x, y, 12, h, p.accent, start, end, layer=2),
+    ]
+
+
+def stat_events(o: TimedOverlay, cfg: dict, width: int, p: _Palette) -> list[str]:
+    zone_y, x, w = int(cfg.get("overlays", {}).get("zone_y", 300)), 90, width - 180
+    value, label = str(o.spec.get("value", "")), str(o.spec.get("label", ""))
+    vlines, vsize = fit_text(value, w - 80, [150, 130, 110, 96, 84, 72], 2, min_single_size=80)
+    llines, lsize = fit_text(label, w - 80, [54, 48, 42], 2) if label else ([], 0)
+    h = 40 + len(vlines) * int(vsize * 1.1) + (len(llines) * int(lsize * 1.2) + 20 if llines else 0) + 30
+    ev = _card_box(x, zone_y, w, h, p, o.start, o.end)
+    y = zone_y + 30
+    for line in vlines:
+        ev.append(_text(x + w / 2 + 6, y, line, vsize, p.accent, o.start, o.end, p, anchor=8, outline=4, pop=True))
+        y += int(vsize * 1.1)
+    y += 10
+    for line in llines:
+        ev.append(_text(x + w / 2 + 6, y, line, lsize, p.text, o.start, o.end, p, anchor=8, outline=3))
+        y += int(lsize * 1.2)
+    return ev
+
+
+def bars_events(o: TimedOverlay, cfg: dict, width: int, p: _Palette) -> list[str]:
+    zone_y, x, w = int(cfg.get("overlays", {}).get("zone_y", 300)), 90, width - 180
+    items = [i for i in (o.spec.get("bars") or o.spec.get("items") or []) if isinstance(i, dict)][:MAX_ITEMS]
+    title = str(o.spec.get("title", "")).strip()
+    if not items:
+        return []
+    values = [max(0.0, float(i.get("value", 0) or 0)) for i in items]
+    top = max(values) or 1.0
+    row_h, title_h = 96, (70 if title else 0)
+    h = 30 + title_h + row_h * len(items) + 14
+    ev = _card_box(x, zone_y, w, h, p, o.start, o.end)
+    y = zone_y + 24
+    if title:
+        ev.append(_text(x + 40, y, title, 44, p.accent, o.start, o.end, p, outline=0))
+        y += title_h
+    bar_w = w - 80
+    for k, (item, val) in enumerate(zip(items, values)):
+        t0 = o.start + 0.25 * k
+        shown = str(item.get("display") or item.get("value", ""))
+        ev.append(_text(x + 40, y, f"{item.get('label', '')}", 38, p.text, t0, o.end, p, outline=0))
+        ev.append(_text(x + w - 40, y, shown, 38, p.accent, t0, o.end, p, anchor=9, outline=0))
+        ev.append(_rect(x + 40, y + 50, bar_w, 24, p.bar_bg, t0, o.end, layer=2))
+        ev.append(_rect(x + 40, y + 50, max(8.0, bar_w * val / top), 24, p.accent, t0, o.end, layer=3, grow_ms=600))
+        y += row_h
+    return ev
+
+
+def list_events(o: TimedOverlay, cfg: dict, width: int, p: _Palette) -> list[str]:
+    zone_y, x, w = int(cfg.get("overlays", {}).get("zone_y", 300)), 90, width - 180
+    items = [str(i) for i in (o.spec.get("items") or [])][:MAX_ITEMS]
+    title = str(o.spec.get("title", "")).strip()
+    if not items:
+        return []
+    size, line_h = 46, 86
+    h = 28 + (66 if title else 0) + line_h * len(items) + 12
+    ev = _card_box(x, zone_y, w, h, p, o.start, o.end)
+    y = zone_y + 24
+    if title:
+        ev.append(_text(x + 40, y, title, 44, p.accent, o.start, o.end, p, outline=0))
+        y += 66
+    step = min(1.0, max(0.3, (o.end - o.start - 0.8) / max(1, len(items))))
+    for k, item in enumerate(items):
+        t0 = o.start + 0.4 + step * k
+        lines, fs = fit_text(item, w - 150, [size, 40, 36], 1)
+        ev.append(_text(x + 40, y, f"{k + 1}", 50, p.accent, t0, o.end, p, outline=0, pop=True))
+        ev.append(_text(x + 100, y + 2, lines[0], fs, p.text, t0, o.end, p, outline=0))
+        y += line_h
+    return ev
+
+
+def label_events(o: TimedOverlay, cfg: dict, width: int, p: _Palette) -> list[str]:
+    zone_y, x, w = int(cfg.get("overlays", {}).get("zone_y", 300)), 90, width - 180
+    lines, size = fit_text(str(o.spec.get("text", "")), w - 90, [64, 56, 48], 2)
+    if not lines or not lines[0]:
+        return []
+    h = 40 + len(lines) * int(size * 1.2) + 10
+    ev = _card_box(x, zone_y, w, h, p, o.start, o.end)
+    y = zone_y + 28
+    for line in lines:
+        ev.append(_text(x + 50, y, line, size, p.text, o.start, o.end, p, outline=0))
+        y += int(size * 1.2)
+    return ev
+
+
+_BUILDERS = {"stat": stat_events, "bars": bars_events, "list": list_events, "label": label_events}
+
+
+# ----------------------------------------------------------------------------- API
+def default_seconds(spec: dict) -> float:
+    kind = spec.get("type")
+    if "seconds" in spec:
+        return float(spec["seconds"])
+    if kind == "stat":
+        return 3.2
+    if kind == "bars":
+        return 4.5
+    if kind == "list":
+        return 1.6 + 1.1 * len(spec.get("items") or [])
+    return 2.6
+
+
+def build_overlay_layer(hook: dict | None, timed: list[TimedOverlay], cfg: dict, width: int, total: float,
+                        hook_seconds: float) -> tuple[str, list[str]]:
+    """Devuelve (línea de estilo, eventos ASS) del gancho y los gráficos. `total` limita el final de cada uno."""
+    ov_cfg = cfg.get("overlays", {})
+    p = _palette(cfg, ov_cfg)
+    style = (f"Style: {CARD_STYLE},{cfg['captions'].get('font', 'DejaVu Sans')},60,&H00FFFFFF,&H00FFFFFF,&H00000000,"
+             "&H00000000,-1,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1\n")
+    events: list[str] = []
+    gap = float(ov_cfg.get("gap_after_hook", 0.25))
+    hook_end = 0.0
+    if hook and ov_cfg.get("enabled", True):
+        hook_end = min(hook_seconds, total)
+        events += hook_events(hook, cfg, width, p, hook_end)
+    for o in sorted(timed, key=lambda t: t.start):
+        start = max(o.start, hook_end + gap if hook_end else o.start)
+        end = min(o.end if o.end > start else start + default_seconds(o.spec), total)
+        if end - start < 0.8 or o.spec.get("type") not in _BUILDERS:
+            continue
+        events += _BUILDERS[o.spec["type"]](TimedOverlay(o.spec, start, end), cfg, width, p)
+    return style, events

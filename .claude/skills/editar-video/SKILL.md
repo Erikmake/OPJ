@@ -17,14 +17,16 @@ de calidad). No uses la API de Claude ni pidas `ANTHROPIC_API_KEY`.
 - Usa un nombre corto sin espacios para `<nombre>` (p. ej. la fecha: `2026-12-06a`).
 - Los videos nunca se suben a GitHub (`*.mp4`, `trabajo/` y `salida/` están en `.gitignore`).
 
-## 2. Preparar el entorno (una vez por sesión, ~1–2 min)
+## 2. Preparar el entorno
+En sesiones de la nube un hook de inicio (`.claude/hooks/session-start.sh`) ya lo hace solo. Si no corrió, o estás en
+otro computador, ejecútalo tú (es idempotente; si todo está listo tarda ~6 s):
 ```bash
 cd "$(git rev-parse --show-toplevel)"
-pip install -q -r requirements-worker.txt
+bash scripts/setup_editor.sh          # FFmpeg, dependencias, modelo de ruido, Whisper, base local y verificación
 export PYTHONPATH=backend TRANSCRIPTION_PROVIDER=faster_whisper
-alembic upgrade head          # base local SQLite de la sesión
 ```
-Si el computador es lento o el video dura más de 10 min, `export WHISPER_MODEL=base` (más rápido, algo menos preciso).
+`python -m app.cli doctor` revisa que todo esté (marca con ✗ lo crítico). Si el computador es lento o el video dura
+más de 10 min, `export WHISPER_MODEL=base` (más rápido, algo menos preciso).
 
 ## 3. Transcribir
 ```bash
@@ -35,11 +37,18 @@ Genera `transcripcion.json` y `para_el_agente.md`. Avísale al usuario cuánto t
 ## 4. Decidir (tu trabajo)
 - Lee **completo** `trabajo/<nombre>/para_el_agente.md`: contiene las instrucciones del director ejecutivo, los
   especialistas, el manual de voz, el manual de edición, el formato y la transcripción numerada.
-- Elige director y hasta 3 clips como **rangos de segmentos** `[first_segment, last_segment]` (inclusivos).
-  Suma las duraciones con los tiempos de cada segmento: 30–60 s ideal, nunca más de 60, mínimo 12. Sin solapes.
-- Cada clip debe entenderse solo: que empiece con el gancho y termine con la idea cerrada.
+- Por defecto haces **UN solo video** por grabación: eliges los mejores tramos y los **unes en el orden original**
+  con `ranges: [[a, b], [c, d], …]` (rangos de segmentos inclusivos, crecientes y sin solaparse). Solo haces varios
+  videos si el usuario lo pide (y sube `clips.max_clips_per_recording` en `config/video.yaml`).
+- Material: suma los tiempos de los tramos; el programa acelera hasta 1,25×, así que ~70 s de material dan ~55 s de
+  video. Nunca más de ~75 s de material, mínimo 12. Cada video debe entenderse solo: gancho, desarrollo y cierre.
+- **Gancho y gráficos son obligatorios** (manual de ganchos y gráficos, dentro de `para_el_agente.md`):
+  `hook_overlay` (texto de ~7 palabras que se ve los primeros 2 s) y 3–6 `overlays` (`stat`, `bars`, `list`, `label`)
+  con `at_segment` dentro de los tramos. Solo cifras que la persona dijo; si la transcripción de una cifra es
+  dudosa, no la muestres y avísale al usuario.
 - Escribe `trabajo/<nombre>/plan.json` con el formato del ejemplo (solo JSON válido). Si nada vale la pena,
   `editorial_decision: "discard"` y `clips: []`, y explícale al usuario por qué.
+- La voz (ruido, viento, volumen −14 LUFS) y el ritmo (~185 palabras/min) los ajusta el programa solo; no los decidas.
 
 ## 5. Cortar, editar y exportar
 ```bash
@@ -47,12 +56,14 @@ python -m app.cli process trabajo/<nombre>/original.mp4 \
   --transcript trabajo/<nombre>/transcripcion.json --plan trabajo/<nombre>/plan.json --export salida/<nombre>
 ```
 - Si dice `Plan inválido`, corrige el JSON y repite.
-- Revisa en la salida que cada clip tenga `qc_passed: true`. Si uno falló, lee `qc_report` y dilo con claridad.
-- Para verificar el resultado tú mismo, saca un par de cuadros:
-  `ffmpeg -v error -ss 5 -i salida/<nombre>/clip-1.mp4 -frames:v 1 /tmp/cuadro.jpg` y míralo.
+- Revisa en la salida que el clip tenga `qc_passed: true`. Si falló, lee `qc_report` y dilo con claridad.
+- Verifica el resultado tú mismo con cuadros: el gancho debe verse en el segundo 1 y los gráficos en su momento:
+  `ffmpeg -v error -ss 1 -i salida/<nombre>/clip-1.mp4 -frames:v 1 /tmp/cuadro.jpg` y míralo (repite en 6, 17, 31 s).
+  No puedes oír el audio: mídelo (`ffmpeg -i clip-1.mp4 -af ebur128 -f null -`, objetivo −14 LUFS) y pide al usuario que
+  lo escuche; el reporte indica velocidad aplicada y tipo de limpieza de ruido (`speed`, `audio.denoise`).
 
 ## 6. Entregar
-- Envía al usuario `salida/<nombre>/clip-N.mp4` y `salida/<nombre>/textos.md` (con la herramienta de enviar archivos
+- Envía al usuario `salida/<nombre>/clip-1.mp4` y `salida/<nombre>/textos.md` (con la herramienta de enviar archivos
   si existe; si no, indica las rutas).
 - Resume en pocas líneas: de qué trata, por qué elegiste cada clip (gancho y duración) y los títulos.
 - Si el usuario pidió medir consumo: informa `stage_seconds` del reporte y dile que el consumo de tokens de esta

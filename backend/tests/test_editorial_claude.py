@@ -20,6 +20,7 @@ def _response(director="tecnologia", stop="end_turn"):
         director=director, subject="IA", central_idea="c", target_audience="pymes", hook="h",
         editorial_decision="publish", reasoning="r",
         clips=[editorial._ClipModel(first_segment=1, last_segment=7, hook="frase 1", topic="ia",
+                                    hook_overlay=editorial._HookModel(text="La IA no te quita el trabajo"),
                                     hook_type="opinion", narrative_structure="opinion", reasoning="r",
                                     tiktok=copy, instagram=copy)])
     return SimpleNamespace(parsed_output=plan, stop_reason=stop, model="claude-opus-5-5",

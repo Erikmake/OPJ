@@ -8,6 +8,7 @@
   python -m app.cli transcribe video.mp4 --out trabajo/video        # transcripción + instrucciones para el agente
   python -m app.cli process video.mp4 --transcript trabajo/video/transcripcion.json \
       --plan trabajo/video/plan.json --export salida/video           # corta, edita y deja los clips y textos
+  python -m app.cli doctor            # revisa que la máquina pueda editar (FFmpeg, filtros, modelos)
   python -m app.cli cleanup [--dry-run]
   python -m app.cli learn
   python -m app.cli seed-demo         # crea cuentas simuladas de TikTok e Instagram
@@ -17,6 +18,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -75,7 +78,14 @@ def _export(db, rid, outdir: Path) -> list[str]:
         files.append(str(target))
         qc = c.qc_report or {}
         lines.append(f"## Clip {n} · {c.duration or 0:.0f} s · {'QC ok' if qc.get('passed') else 'QC con problemas'}")
-        lines.append(f"Original {c.start_time:.1f}–{c.end_time:.1f} s · gancho: «{c.hook}»\n")
+        spans = qc.get("ranges") or [[c.start_time, c.end_time]]
+        where = " + ".join(f"{a:.1f}–{b:.1f}" for a, b in spans)
+        extra = f" · velocidad {qc['speed']}×" if qc.get("speed") else ""
+        lines.append(f"Original {where} s{extra} · gancho hablado: «{c.hook}»")
+        hook_text = (qc.get("hook_overlay") or {}).get("text")
+        if hook_text:
+            lines.append(f"Gancho en pantalla (2 s): «{hook_text}»")
+        lines.append("")
         for sc in db.scalars(select(Script).where(Script.clip_id == c.id).order_by(Script.platform)):
             lines.append(f"### {sc.platform}\n**{sc.title}**\n\n{sc.description}\n\n{' '.join(sc.hashtags or [])}\n")
     (outdir / "textos.md").write_text("\n".join(lines), encoding="utf-8")
@@ -144,6 +154,40 @@ def cmd_process(files: list[str], transcript: str | None = None, plan: str | Non
     return 0
 
 
+def cmd_doctor() -> int:
+    """Revisa que la máquina pueda editar: FFmpeg y sus filtros, modelo de ruido, fuentes y librerías."""
+    import importlib.util
+
+    from app.config import video_config
+    from app.services import audio_enhance
+
+    cfg = video_config()
+    rows: list[tuple[str, bool, bool, str]] = []  # (nombre, ok, crítico, detalle)
+
+    def add(name: str, ok: bool, critical: bool, detail: str = "") -> None:
+        rows.append((name, ok, critical, detail))
+
+    add("ffmpeg y ffprobe", shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None, True,
+        "instalar con apt-get install ffmpeg")
+    for flt in ("ass", "loudnorm", "dynaudnorm", "atempo", "alimiter", "afftdn", "highpass", "equalizer", "silencedetect"):
+        add(f"filtro {flt}", audio_enhance.ffmpeg_has_filter(flt), True, "FFmpeg sin ese filtro: usa una versión completa")
+    model = audio_enhance.rnnoise_model_path(cfg)
+    add("filtro arnndn", audio_enhance.ffmpeg_has_filter("arnndn"), False, "sin él se usa solo afftdn")
+    add("modelo de ruido RNNoise", model is not None, False, "bash scripts/setup_editor.sh lo descarga; sin él la limpieza es más débil")
+    fonts = subprocess.run(["fc-list"], capture_output=True, text=True).stdout if shutil.which("fc-list") else ""
+    add("fuente DejaVu Sans (subtítulos y gráficos)", "dejavu sans" in fonts.lower(), False, "apt-get install fonts-dejavu-core")
+    for mod, why in (("faster_whisper", "transcripción local"), ("cv2", "encuadre por rostro"), ("numpy", "cálculos")):
+        add(f"librería {mod}", importlib.util.find_spec(mod) is not None, mod == "faster_whisper", why)
+    width = max(len(r[0]) for r in rows)
+    failed_critical = False
+    for name, ok, critical, detail in rows:
+        mark = "✓" if ok else ("✗" if critical else "!")
+        failed_critical |= (not ok and critical)
+        print(f"{mark} {name.ljust(width)}" + ("" if ok else f"  — {detail}"))
+    print("Todo listo para editar." if not failed_critical else "Falta algo crítico: revisa las líneas con ✗.")
+    return 1 if failed_critical else 0
+
+
 def cmd_seed_demo() -> int:
     with get_sessionmaker()() as db:
         for platform, name in (("tiktok", "demo_tiktok"), ("instagram", "demo_instagram")):
@@ -174,6 +218,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("learn")
     sub.add_parser("seed-demo")
     sub.add_parser("gen-key")
+    sub.add_parser("doctor")
     args = ap.parse_args(argv)
 
     if args.cmd == "worker":
@@ -197,6 +242,8 @@ def main(argv: list[str] | None = None) -> int:
             print("\n".join(recommendations(db)) or "Aún no hay patrones con evidencia suficiente.")
     elif args.cmd == "seed-demo":
         return cmd_seed_demo()
+    elif args.cmd == "doctor":
+        return cmd_doctor()
     elif args.cmd == "gen-key":
         from cryptography.fernet import Fernet
 

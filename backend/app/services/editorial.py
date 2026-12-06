@@ -42,6 +42,14 @@ class ClipProposal:
     narrative_structure: str
     reasoning: str
     copy: dict[str, PlatformCopy]  # por plataforma: tiktok / instagram
+    # Un video puede unir varios tramos: [[primer_segmento, último_segmento], ...] en el orden original.
+    # Vacío => un solo tramo [first_segment, last_segment].
+    ranges: list[tuple[int, int]] = field(default_factory=list)
+    hook_overlay: dict | None = None  # gancho en pantalla (primeros ~2 s): {text, kicker, highlight}
+    overlays: list[dict] = field(default_factory=list)  # gráficos: stat | bars | list | label
+
+    def segment_ranges(self) -> list[tuple[int, int]]:
+        return list(self.ranges) or [(self.first_segment, self.last_segment)]
 
 
 @dataclass
@@ -82,6 +90,7 @@ def prompt_bundle() -> dict[str, str]:
         bundle[key] = read_instruction(d["instructions"])
     bundle["manual_de_voz"] = read_instruction(cfg.get("voice_manual", "manual_de_voz.md"))
     bundle["manual_edicion"] = read_instruction(cfg.get("editing_manual", "manual_edicion.md"))
+    bundle["manual_ganchos"] = read_instruction(cfg.get("visual_manual", "manual_ganchos_y_graficos.md"))
     return bundle
 
 
@@ -151,6 +160,7 @@ class HeuristicEditorial:
                     hook_type=classify_hook(hook), narrative_structure="lineal",
                     reasoning="Ventana continua con la mayor duración posible dentro del objetivo.",
                     copy={"tiktok": copy, "instagram": copy},
+                    hook_overlay={"text": " ".join(hook.split()[:7]).rstrip(".,;:"), "kicker": dcfg.get("name", "")},
                 ))
             i = j + 1
         return EditorialPlan(
@@ -173,9 +183,36 @@ class _CopyModel(BaseModel):
     hashtags: list[str]
 
 
+class _HookModel(BaseModel):
+    text: str  # frase corta y fuerte que se ve los primeros 2 s (idealmente con una cifra)
+    kicker: str = ""  # tema en 2–3 palabras sobre el gancho (opcional)
+    highlight: str = ""  # palabra o cifra del texto que se pinta de color
+
+
+class _BarModel(BaseModel):
+    label: str
+    value: float
+    display: str = ""  # texto a mostrar (p. ej. "50 %"); si falta se muestra el valor
+
+
+class _OverlayModel(BaseModel):
+    type: str  # stat | bars | list | label
+    at_segment: int  # el gráfico aparece cuando empieza este segmento (debe estar dentro de los tramos elegidos)
+    seconds: float = 0.0  # duración en pantalla; 0 = automática
+    title: str = ""
+    text: str = ""  # label
+    value: str = ""  # stat: la cifra grande
+    label: str = ""  # stat: qué significa la cifra
+    items: list[str] = []  # list: hasta 4 puntos
+    bars: list[_BarModel] = []  # bars: hasta 4 barras
+
+
 class _ClipModel(BaseModel):
     first_segment: int
     last_segment: int
+    ranges: list[list[int]] = []  # varios tramos unidos en un solo video; vacío = [first_segment, last_segment]
+    hook_overlay: _HookModel
+    overlays: list[_OverlayModel] = []
     hook: str
     topic: str
     hook_type: str
@@ -200,18 +237,28 @@ def system_prompt() -> str:
     """Instrucciones completas del equipo editorial (las mismas para la API y para el agente del chat)."""
     b = prompt_bundle()
     specialists = "\n\n".join(f"## Especialista `{k}`\n{v}" for k, v in b.items()
-                              if k not in ("ejecutivo", "manual_de_voz", "manual_edicion"))
-    cfg = video_config()["clips"]
+                              if k not in ("ejecutivo", "manual_de_voz", "manual_edicion", "manual_ganchos"))
+    vcfg = video_config()
+    cfg = vcfg["clips"]
+    max_speed = float(vcfg.get("speed", {}).get("max", 1.0)) if vcfg.get("speed", {}).get("enabled", True) else 1.0
     return (
         "Eres el equipo editorial de VideoBrain: un director ejecutivo y sus especialistas.\n\n"
         f"# Director ejecutivo\n{b['ejecutivo']}\n\n{specialists}\n\n"
         f"# Manual de voz\n{b['manual_de_voz']}\n\n# Manual de edición\n{b['manual_edicion']}\n\n"
+        f"# Manual de ganchos y gráficos\n{b['manual_ganchos']}\n\n"
         "# Formato de la respuesta\n"
         f"- `director` debe ser uno de: {', '.join(director_names())}.\n"
-        "- `editorial_decision`: `publish` si hay al menos un clip publicable, si no `discard` (y `clips` vacío).\n"
-        "- Cada clip es un rango **inclusivo** de índices de segmentos [first_segment, last_segment] de la transcripción.\n"
-        f"- Duración de cada clip: idealmente {cfg['target_min']}–{cfg['target_max']} s, nunca más de {cfg['max_duration']} s, "
-        f"mínimo {cfg['min_duration']} s. Los clips no se solapan. Máximo {cfg['max_clips_per_recording']} clips.\n"
+        "- `editorial_decision`: `publish` si hay al menos un video publicable, si no `discard` (y `clips` vacío).\n"
+        f"- Por defecto produce **un solo clip** (máximo {cfg['max_clips_per_recording']}): ese clip une los mejores tramos "
+        "de la grabación en su orden original.\n"
+        "- `ranges`: lista de tramos `[primer_segmento, último_segmento]` (inclusivos), en orden creciente y sin solaparse. "
+        "`first_segment` y `last_segment` son el primer y el último segmento de todo el clip.\n"
+        f"- Duración: suma de los tramos idealmente entre {cfg['target_min']} y {int(cfg['max_duration'] * max_speed)} s de "
+        f"material (el programa acelera hasta {max_speed}×, así el video final queda entre {cfg['target_min']} y "
+        f"{cfg['max_duration']} s). Nunca más de {int(cfg['max_duration'] * max_speed)} s de material, mínimo {cfg['min_duration']} s.\n"
+        "- `hook_overlay` es **obligatorio**: el gancho en pantalla de los primeros 2 s (`text` de ~7 palabras, `highlight`, `kicker`).\n"
+        "- `overlays`: 3–6 gráficos (`stat`, `bars`, `list`, `label`) con `at_segment` dentro de los tramos elegidos. "
+        "Solo cifras que la persona dijo.\n"
         "- `hook` debe ser una frase literal (o casi literal) del primer segmento del clip.\n"
         "- `hook_type`: pregunta | error_comun | cifra | historia | opinion | afirmacion.\n"
         "- `narrative_structure`: problema_solucion | historia | lista | opinion | explicacion.\n"
@@ -225,13 +272,16 @@ def format_segments(segments: list[Segment], duration: float) -> str:
 
 
 def _to_plan(p: _PlanModel, provider: str, usage: dict) -> EditorialPlan:
-    clips = [
-        ClipProposal(
-            c.first_segment, c.last_segment, c.hook, c.topic, c.hook_type, c.narrative_structure, c.reasoning,
+    clips = []
+    for c in p.clips:
+        ranges = [(int(r[0]), int(r[1])) for r in c.ranges if len(r) == 2]
+        first, last = (ranges[0][0], ranges[-1][1]) if ranges else (c.first_segment, c.last_segment)
+        clips.append(ClipProposal(
+            first, last, c.hook, c.topic, c.hook_type, c.narrative_structure, c.reasoning,
             {"tiktok": PlatformCopy(**c.tiktok.model_dump()), "instagram": PlatformCopy(**c.instagram.model_dump())},
-        )
-        for c in p.clips
-    ]
+            ranges=ranges, hook_overlay=c.hook_overlay.model_dump(),
+            overlays=[o.model_dump() for o in c.overlays],
+        ))
     director = p.director if p.director in director_names() else "observador"
     return EditorialPlan(director, p.subject, p.central_idea, p.target_audience, p.hook,
                          p.editorial_decision, p.reasoning, clips, provider, usage)
@@ -282,6 +332,33 @@ class PlanFileError(ValueError):
     pass
 
 
+def validate_clip_models(clips: list[_ClipModel], n_segments: int) -> None:
+    """Errores claros (en español) para que el agente corrija el plan y repita."""
+    last_index = n_segments - 1
+    for k, c in enumerate(clips, 1):
+        ranges = [tuple(r) for r in c.ranges] if c.ranges else [(c.first_segment, c.last_segment)]
+        for r in ranges:
+            if len(r) != 2 or not (0 <= r[0] <= r[1] <= last_index):
+                raise PlanFileError(f"Clip {k}: rango de segmentos fuera de la transcripción (0–{last_index}): {list(r)}")
+        for a, b in zip(ranges, ranges[1:]):
+            if b[0] <= a[1]:
+                raise PlanFileError(f"Clip {k}: los tramos deben ir en el orden original y sin solaparse: {list(a)} → {list(b)}")
+        if not c.hook_overlay.text.strip():
+            raise PlanFileError(f"Clip {k}: falta `hook_overlay.text`, el gancho de los primeros 2 segundos")
+        inside = {i for a, b in ranges for i in range(a, b + 1)}
+        for o in c.overlays:
+            if o.type not in ("stat", "bars", "list", "label"):
+                raise PlanFileError(f"Clip {k}: tipo de gráfico desconocido `{o.type}` (usa stat, bars, list o label)")
+            if o.at_segment not in inside:
+                raise PlanFileError(f"Clip {k}: el gráfico `{o.type}` apunta al segmento {o.at_segment}, que no está en los tramos elegidos")
+            if len(o.items) > 4 or len(o.bars) > 4:
+                raise PlanFileError(f"Clip {k}: un gráfico admite como máximo 4 elementos")
+            empty = ((o.type == "stat" and not o.value) or (o.type == "bars" and not o.bars)
+                     or (o.type == "list" and not o.items) or (o.type == "label" and not o.text))
+            if empty:
+                raise PlanFileError(f"Clip {k}: el gráfico `{o.type}` en el segmento {o.at_segment} no tiene contenido")
+
+
 class PlanFileEditorial:
     """Lee el plan que escribió el agente de Claude Code (mismo formato JSON que la salida de la API)."""
 
@@ -297,10 +374,7 @@ class PlanFileEditorial:
             raise PlanFileError(f"No existe el plan {self.path}") from exc
         except ValidationError as exc:
             raise PlanFileError(f"El plan {self.path} no tiene el formato esperado: {exc}") from exc
-        bad = [c for c in p.clips if not (0 <= c.first_segment <= c.last_segment < len(segments))]
-        if bad:
-            raise PlanFileError(f"Rangos de segmentos fuera de la transcripción (0–{len(segments) - 1}): "
-                                + ", ".join(f"[{c.first_segment}, {c.last_segment}]" for c in bad))
+        validate_clip_models(p.clips, len(segments))
         return _to_plan(p, self.name, {})
 
 
@@ -310,7 +384,14 @@ def plan_template() -> dict:
     return {
         "director": director_names()[0], "subject": "…", "central_idea": "…", "target_audience": "…", "hook": "…",
         "editorial_decision": "publish", "reasoning": "…",
-        "clips": [{"first_segment": 0, "last_segment": 5, "hook": "…", "topic": "…", "hook_type": "afirmacion",
+        "clips": [{"first_segment": 3, "last_segment": 20, "ranges": [[3, 8], [14, 20]],
+                   "hook_overlay": {"kicker": "…", "text": "…", "highlight": "…"},
+                   "overlays": [
+                       {"type": "stat", "at_segment": 5, "seconds": 3, "value": "1.000", "label": "propiedades al mes"},
+                       {"type": "bars", "at_segment": 15, "title": "…", "bars": [{"label": "…", "value": 50, "display": "50 %"}]},
+                       {"type": "list", "at_segment": 17, "title": "…", "items": ["…", "…", "…"]},
+                       {"type": "label", "at_segment": 19, "text": "…"}],
+                   "hook": "…", "topic": "…", "hook_type": "afirmacion",
                    "narrative_structure": "explicacion", "reasoning": "…", "tiktok": copy, "instagram": copy}],
     }
 

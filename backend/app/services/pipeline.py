@@ -178,13 +178,22 @@ def process_recording(db: Session, payload: dict) -> None:
             db.commit()
             try:
                 with _Stage(db, "render", rec.id, clip.id) as st:
-                    result = render_clip(src, probe, cut.start, cut.end, segments[cut.first:cut.last + 1],
-                                         workdir, f"clip-{clip.id}")
+                    result = render_clip(
+                        src, probe, cut.start, cut.end, [segments[i] for i in cut.segment_indices()],
+                        workdir, f"clip-{clip.id}", spans=cut.spans, hook=p.hook_overlay,
+                        overlays=[{**o, "at": segments[o["at_segment"]].start} for o in p.overlays
+                                  if 0 <= o.get("at_segment", -1) < len(segments)])
                     cost_tracker.compute_seconds(db, "render", result.cpu_seconds, recording_id=rec.id, clip_id=clip.id)
                 with _Stage(db, "quality_control", rec.id, clip.id):
                     report = inspect_video(result.output)
                     report["removed_silence_seconds"] = round(result.removed_seconds, 2)
                     report["face_found"] = result.crop.face_found
+                    report["ranges"] = [[round(a, 1), round(b, 1)] for a, b in cut.spans]
+                    report["speed"] = result.speed
+                    report["speech_wpm"] = result.wpm
+                    report["audio"] = result.loudness
+                    report["hook_overlay"] = p.hook_overlay
+                    report["overlays"] = [o.get("type") for o in p.overlays]
                 clip.duration = result.duration
                 clip.qc_report = report
                 clip.storage_key = f"clips/{clip.id}.mp4"

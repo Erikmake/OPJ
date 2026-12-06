@@ -11,6 +11,9 @@
 .storage/
 music/*
 !music/README.md
+# Modelos descargados por scripts/setup_editor.sh (no se suben)
+models/*
+!models/README.md
 
 # Python
 __pycache__/
