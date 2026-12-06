@@ -1,5 +1,5 @@
 # Dependencias pesadas, solo para el trabajador que procesa videos
 -r requirements.txt
-faster-whisper>=1.1
-opencv-python-headless>=4.10
+faster-whisper>=1.1          # el audio lo decodifica FFmpeg (no depende de la versión de PyAV)
+opencv-python-headless>=4.10,<5   # OpenCV 5 quitó CascadeClassifier (detección de rostro)
 numpy>=2

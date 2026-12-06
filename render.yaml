@@ -39,6 +39,12 @@ services:
         value: videobrain
       - key: ANTHROPIC_API_KEY
         sync: false
+      - key: NOTIFY_PROVIDER
+        value: telegram
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
 
   - type: worker
     name: videobrain-worker
@@ -77,4 +83,10 @@ services:
       - key: R2_BUCKET
         value: videobrain
       - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: NOTIFY_PROVIDER
+        value: telegram
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
         sync: false

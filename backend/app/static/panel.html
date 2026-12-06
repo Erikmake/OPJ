@@ -15,7 +15,7 @@
   main { padding:1rem; max-width:1200px; margin:auto; }
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:1rem; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:1rem; }
-  video { width:100%; max-height:560px; background:#000; border-radius:8px; aspect-ratio:9/16; }
+  video { display:block; margin:auto; height:min(560px,55vh); width:auto; max-width:100%; background:#000; border-radius:8px; aspect-ratio:9/16; }
   input, textarea, select { width:100%; background:#0b0d11; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:.5rem; font:inherit; }
   textarea { min-height:70px; }
   label { font-size:.8rem; color:var(--mut); display:block; margin-top:.5rem; }
@@ -50,8 +50,8 @@ async function api(path, opts = {}) {
   return r.json();
 }
 const local = iso => iso ? new Date(iso).toLocaleString('es-CL', {timeZone:'America/Santiago'}) : '—';
-const VIEWS = { subir:'Subir', revision:'Revisión', calendario:'Calendario', publicaciones:'Publicaciones', aprendizaje:'Aprendizaje', costos:'Costos', cuentas:'Cuentas' };
-let view = location.hash.slice(1) || 'revision';
+const VIEWS = { publicar:'Publicar', subir:'Subir', revision:'Revisión', calendario:'Calendario', publicaciones:'Publicaciones', aprendizaje:'Aprendizaje', costos:'Costos', cuentas:'Cuentas' };
+let view = location.hash.slice(1) || 'publicar';
 function nav() { $('#nav').innerHTML = Object.entries(VIEWS).map(([k,v]) => `<button class="${k===view?'on':''}" onclick="go('${k}')">${v}</button>`).join(' '); }
 function go(v) { view = v; location.hash = v; render(); }
 
@@ -60,7 +60,7 @@ async function render() {
   const m = $('#main');
   if (!tokenInput.value) { m.innerHTML = '<p class="card">Ingresa tu token de acceso arriba a la derecha.</p>'; return; }
   m.innerHTML = '<p class="muted">Cargando…</p>';
-  try { await ({subir, revision, calendario, publicaciones, aprendizaje, costos, cuentas})[view](m); }
+  try { await ({publicar, subir, revision, calendario, publicaciones, aprendizaje, costos, cuentas})[view](m); }
   catch (e) { m.innerHTML = `<p class="card">Error: ${esc(e.message)}</p>`; }
 }
 
@@ -136,6 +136,59 @@ async function reject(id) {
   await api(`/api/clips/${id}/reject`, {method:'POST', body: JSON.stringify({reason})}); toast('Rechazado'); render();
 }
 
+// ------------------------------------------------------------------ modo asistido
+let ASSIST = {};
+async function publicar(m) {
+  const jobs = await api('/api/assisted');
+  ASSIST = Object.fromEntries(jobs.map(j => [j.id, j]));
+  if (!jobs.length) { m.innerHTML = '<p class="card">Nada para publicar por ahora. Cuando llegue la hora de un video aprobado, aparecerá aquí (y te llegará el aviso si configuraste Telegram).</p>'; return; }
+  m.innerHTML = `<p class="muted">1) Prepara el video · 2) Compártelo a la app (el texto queda copiado) · 3) Pega el texto, publica · 4) Confirma aquí.</p>
+  <div class="grid">${jobs.map(j => `<div class="card">
+    <p><span class="pill" style="${j.publishing_status==='ready'?'background:var(--acc);color:#000':''}">${j.publishing_status==='ready'?'¡Es la hora!':'Programado ' + local(j.scheduled_at)}</span>
+       <b>${esc(j.platform)}</b> · ${esc(j.account_name)}</p>
+    <video src="${esc(j.video_url)}" poster="${esc(j.thumbnail_url||'')}" controls preload="none" playsinline></video>
+    <label>Texto para pegar</label><textarea id="cap-${j.id}" readonly>${esc(j.caption)}</textarea>
+    <button class="btn neu" onclick="copyCaption('${j.id}')">📋 Copiar texto</button>
+    <button class="btn ok" id="sh-${j.id}" onclick="shareVideo('${j.id}')">📥 Preparar video</button>
+    <a class="btn neu" style="display:inline-block;text-decoration:none" href="${esc(j.video_url)}" download="video.mp4">⬇️ Descargar</a>
+    <label>Enlace de la publicación (opcional, ayuda a medir)</label><input id="url-${j.id}" placeholder="https://www.tiktok.com/@…/video/…">
+    <button class="btn ok" onclick="confirmPub('${j.id}')">✅ Ya lo publiqué</button>
+    <button class="btn neu" onclick="postpone('${j.id}')">⏰ Posponer 1 h</button>
+    ${j.error_message ? `<p class="muted">Aviso: ${esc(j.error_message)}</p>` : ''}
+  </div>`).join('')}</div>`;
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); const ok = document.execCommand('copy'); t.remove(); return ok; }
+}
+async function copyCaption(id) { if (await copyText(ASSIST[id].caption)) toast('Texto copiado'); }
+const BLOBS = {};
+async function shareVideo(id) {
+  const j = ASSIST[id], btn = $('#sh-' + id);
+  if (!BLOBS[id]) {  // paso 1: descargar (el navegador exige un segundo toque para compartir)
+    btn.textContent = 'Preparando…';
+    try { BLOBS[id] = new File([await (await fetch(j.video_url)).blob()], 'video.mp4', {type: 'video/mp4'}); }
+    catch (e) { btn.textContent = '📥 Preparar video'; return toast('No se pudo descargar: ' + e.message); }
+    btn.textContent = '📲 Compartir a la app'; return;
+  }
+  await copyText(j.caption);
+  if (navigator.canShare && navigator.canShare({files: [BLOBS[id]]})) {
+    try { await navigator.share({files: [BLOBS[id]]}); toast('Texto copiado: pégalo en la descripción'); }
+    catch (e) { if (e.name !== 'AbortError') toast(e.message); }
+  } else {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(BLOBS[id]); a.download = 'video.mp4'; a.click();
+    toast('Este navegador no permite compartir: se descargó el video y el texto quedó copiado');
+  }
+}
+async function confirmPub(id) {
+  await api(`/api/jobs/${id}/confirm`, {method:'POST', body: JSON.stringify({url: $('#url-'+id).value || null})});
+  toast('¡Registrado como publicado!'); render();
+}
+async function postpone(id) {
+  await api('/api/jobs/'+id, {method:'PATCH', body: JSON.stringify({scheduled_at: new Date(Date.now() + 3600e3).toISOString()})});
+  toast('Pospuesto 1 hora'); render();
+}
+
 async function calendario(m) {
   const [jobs, accounts] = await Promise.all([api('/api/jobs'), api('/api/accounts')]);
   const acc = Object.fromEntries(accounts.map(a => [a.id, a]));
@@ -152,10 +205,19 @@ async function resched(id, v) { await api('/api/jobs/'+id, {method:'PATCH', body
 async function publicaciones(m) {
   const pubs = await api('/api/publications');
   m.innerHTML = `<table><tr><th>Fecha</th><th>Plataforma</th><th>Enlace</th><th>Métricas (vistas · likes · coment. · compartidos · guardados)</th></tr>
-  ${pubs.map(p => `<tr><td>${local(p.published_at)}</td><td>${esc(p.platform)} ${p.simulated?'<span class="pill">simulado</span>':''}</td>
+  ${pubs.map(p => `<tr><td>${local(p.published_at)}</td><td>${esc(p.platform)} ${p.simulated?'<span class="pill">simulado</span>':''}${p.manual?' <span class="pill">manual</span>':''}</td>
     <td><a href="${esc(p.url)}" target="_blank" style="color:var(--acc)">abrir</a></td>
     <td>${p.metrics.map(s => `<div><b>${esc(s.checkpoint||'manual')}</b>: ${[s.views,s.likes,s.comments,s.shares,s.saves].map(v => v ?? '—').join(' · ')}</div>`).join('') || '<span class="muted">pendiente</span>'}
-    <button class="btn neu" onclick="collect('${p.id}')">Medir ahora</button></td></tr>`).join('')}</table>`;
+    ${p.manual && !p.simulated ? `<details><summary class="muted">Anotar métricas desde la app</summary>
+      <select id="mc-${p.id}"><option value="24h">24 h</option><option value="72h">72 h</option><option value="7d">7 días</option><option value="manual">otra</option></select>
+      ${['views','likes','comments','shares','saves'].map(f => `<input type="number" min="0" id="m-${f}-${p.id}" placeholder="${({views:'vistas',likes:'likes',comments:'comentarios',shares:'compartidos',saves:'guardados'})[f]}">`).join('')}
+      <button class="btn ok" onclick="manualMetrics('${p.id}')">Guardar</button></details>`
+      : `<button class="btn neu" onclick="collect('${p.id}')">Medir ahora</button>`}</td></tr>`).join('')}</table>`;
+}
+async function manualMetrics(id) {
+  const body = {checkpoint: $('#mc-'+id).value};
+  for (const f of ['views','likes','comments','shares','saves']) { const v = $(`#m-${f}-${id}`).value; if (v !== '') body[f] = parseInt(v); }
+  await api(`/api/publications/${id}/metrics/manual`, {method:'POST', body: JSON.stringify(body)}); toast('Métricas guardadas'); render();
 }
 async function collect(id) { await api(`/api/publications/${id}/metrics`, {method:'POST'}); render(); }
 
@@ -187,16 +249,18 @@ async function cuentas(m) {
   m.innerHTML = `<div class="card"><h3>Agregar cuenta</h3>
     <select id="np"><option value="tiktok">TikTok</option><option value="instagram">Instagram</option></select>
     <label>Nombre</label><input id="nn" placeholder="@micuenta"><button class="btn ok" onclick="addAcc()">Agregar</button>
-    <p class="muted">La conexión OAuth real se habilita en la Fase 5. Mientras tanto, las publicaciones son simuladas.</p></div>
-  <table><tr><th>Plataforma</th><th>Cuenta</th><th>OAuth</th><th>Activa</th><th>Auto-publicar</th></tr>
-  ${accounts.map(a => `<tr><td>${esc(a.platform)}</td><td>${esc(a.account_name)}</td><td>${a.oauth_connected?'✅':'—'}</td>
+    <p class="muted"><b>Asistido</b>: a la hora programada el video queda listo en «Publicar» y tú lo subes desde la app. <b>API</b>: requiere la app de desarrollador aprobada (Fase 5).</p></div>
+  <table><tr><th>Plataforma</th><th>Cuenta</th><th>Método</th><th>OAuth</th><th>Activa</th><th>Auto-aprobar</th></tr>
+  ${accounts.map(a => `<tr><td>${esc(a.platform)}</td><td>${esc(a.account_name)}</td>
+    <td><select onchange="patchAcc('${a.id}', {publish_method:this.value})"><option value="assisted" ${a.publish_method==='assisted'?'selected':''}>Asistido</option><option value="api" ${a.publish_method==='api'?'selected':''}>API</option></select></td>
+    <td>${a.oauth_connected?'✅':'—'}</td>
     <td><input type="checkbox" style="width:auto" ${a.enabled?'checked':''} onchange="patchAcc('${a.id}', {enabled:this.checked})"></td>
-    <td><input type="checkbox" style="width:auto" ${a.auto_publish_enabled?'checked':''} onchange="if(!this.checked||confirm('¿Publicar sin aprobación en esta cuenta?'))patchAcc('${a.id}', {auto_publish_enabled:this.checked}); else this.checked=false"></td></tr>`).join('')}</table>`;
+    <td><input type="checkbox" style="width:auto" ${a.auto_publish_enabled?'checked':''} onchange="if(!this.checked||confirm('¿Aprobar automáticamente los videos para esta cuenta, sin revisión?'))patchAcc('${a.id}', {auto_publish_enabled:this.checked}); else this.checked=false"></td></tr>`).join('')}</table>`;
 }
 async function addAcc() { await api('/api/accounts', {method:'POST', body: JSON.stringify({platform: $('#np').value, account_name: $('#nn').value})}); render(); }
 async function patchAcc(id, body) { await api('/api/accounts/'+id, {method:'PATCH', body: JSON.stringify(body)}); toast('Guardado'); }
 
-window.onhashchange = () => { view = location.hash.slice(1) || 'revision'; render(); };
+window.onhashchange = () => { view = location.hash.slice(1) || 'publicar'; render(); };
 render();
 </script>
 </body>

@@ -83,8 +83,9 @@ def test_full_flow(client, db, tmp_path):
     assert r.json()["scripts"]["tiktok"]["hashtags"] == ["#pymes", "#chile"]
 
     # Cuentas y aprobación hacia ambas plataformas
-    tk = client.post("/api/accounts", headers=AUTH, json={"platform": "tiktok", "account_name": "t1"}).json()
-    ig = client.post("/api/accounts", headers=AUTH, json={"platform": "instagram", "account_name": "i1"}).json()
+    tk = client.post("/api/accounts", headers=AUTH, json={"platform": "tiktok", "account_name": "t1", "publish_method": "api"}).json()
+    ig = client.post("/api/accounts", headers=AUTH, json={"platform": "instagram", "account_name": "i1",
+                                                         "publish_method": "api"}).json()
     when = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
     r = client.post(f"/api/clips/{clip['id']}/approve", headers=AUTH,
                     json={"account_ids": [tk["id"], ig["id"]], "scheduled_at": when})

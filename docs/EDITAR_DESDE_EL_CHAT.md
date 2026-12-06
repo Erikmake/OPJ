@@ -1,0 +1,57 @@
+# Editar videos desde el chat de Claude Code (sin API)
+
+Subes el video al chat y el agente de Claude Code hace de **equipo editorial**: lee las instrucciones de los
+directores, elige los fragmentos y escribe los textos. El programa transcribe, corta y edita. Se usa tu **plan de
+Claude**, no hay clave de API ni costo por token.
+
+## Cómo pedirlo
+1. Abre un chat de Claude Code en este repositorio.
+2. Adjunta el video (o pega un enlace público de Google Drive / Dropbox si el archivo es muy grande para el chat).
+3. Escribe: **«/editar-video»** o simplemente «edita este video».
+
+El agente sigue `.claude/skills/editar-video/SKILL.md` y te entrega `clip-1.mp4`, `clip-2.mp4`… y `textos.md`
+(títulos, descripciones y hashtags para TikTok e Instagram). Publicas tú desde la app (modo asistido).
+Si quieres otro corte u otro título, pídelo en el mismo chat: no se vuelve a transcribir.
+
+## Qué pasa por dentro
+```bash
+pip install -r requirements-worker.txt
+export PYTHONPATH=backend TRANSCRIPTION_PROVIDER=faster_whisper
+alembic upgrade head
+python -m app.cli transcribe video.mp4 --out trabajo/video          # transcripción local + encargo para el agente
+#   → el agente lee trabajo/video/para_el_agente.md y escribe trabajo/video/plan.json
+python -m app.cli process video.mp4 --transcript trabajo/video/transcripcion.json \
+    --plan trabajo/video/plan.json --export salida/video            # cortes, edición, QC y exportación
+```
+`plan.json` tiene el mismo formato que la respuesta de la API (proveedor `agente`), así que las dos vías producen
+clips idénticos y se pueden comparar.
+
+## Prueba hecha (voz sintética, 2,3 min, computador de la sesión)
+| Etapa | Tiempo |
+|---|---|
+| Instalar dependencias (primera vez de la sesión) | ~1 min |
+| Transcripción `small` en CPU (incluye descargar el modelo) | 28 s |
+| Decisión editorial (agente) | lo que tarde el chat en leer ~9,6 mil caracteres y escribir el plan |
+| Render + control de calidad de 3 clips (53 s, 37 s, 35 s) | 47 s |
+
+Para 5 minutos, espera ~1 min de transcripción y ~1,5 min de render. Con voz real la transcripción es mejor que
+con voz sintética.
+
+## Consumo
+- **Costo de API:** cero (`llm_tokens` sale vacío en el reporte).
+- **Uso del plan:** el agente lee el encargo (~3–4 mil tokens), los comandos y sus salidas, y escribe el plan. Es
+  bastante más que una llamada directa a la API porque es una conversación con herramientas. Para medirlo, mira la
+  página de uso de tu plan antes y después de editar un video.
+
+## Límites de este modo
+- **No es automático:** alguien tiene que abrir el chat y subir el video. El trabajador en Render no puede usar
+  tu plan (la regla de no usar credenciales de Claude Code como API de producción sigue vigente).
+- **Datos de la sesión:** la base y los archivos de este modo quedan en el computador temporal del chat. Descarga
+  los clips que te entregue. Para que aparezcan en el panel y en el aprendizaje, configura `DATABASE_URL`
+  (Supabase) y R2 como variables del entorno de Claude Code.
+- **Tamaño de archivo:** si el chat no acepta el video, usa un enlace o grábalo a 1080p en vez de 4K.
+
+## Alternativa: API de Claude (automático, pagado por uso)
+Para que el trabajador procese solo, sin abrir el chat: `EDITORIAL_PROVIDER=claude` y `ANTHROPIC_API_KEY`
+(console.anthropic.com). Estimación por grabación de 5 min con Opus 5.5: ~3–4,5 mil tokens de entrada,
+~1,5–5 mil de salida, ≈ USD 0,05–0,12. El comando `process` sin `--plan` informa `llm_tokens` y el costo.

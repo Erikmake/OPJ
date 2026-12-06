@@ -46,7 +46,7 @@ def suggest_slots(db: Session, account: Account, count: int = 1, now: datetime |
         (j.scheduled_at if j.scheduled_at.tzinfo else j.scheduled_at.replace(tzinfo=timezone.utc))
         for j in db.scalars(select(PublishingJob).where(
             PublishingJob.account_id == account.id,
-            PublishingJob.publishing_status.in_(["waiting", "in_progress", "submitted", "published"]),
+            PublishingJob.publishing_status.in_(["waiting", "in_progress", "submitted", "ready", "published"]),
             PublishingJob.scheduled_at >= now - timedelta(days=1)))
     ]
     perf = _hour_performance(db, account)

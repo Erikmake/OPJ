@@ -17,7 +17,7 @@ FIELDS = ("views", "likes", "comments", "shares", "saves", "reach", "impressions
 def collect_metrics(db: Session, payload: dict) -> MetricSnapshot | None:
     pub = db.get(Publication, uuid.UUID(payload["publication_id"]))
     checkpoint = payload.get("checkpoint", "manual")
-    if pub is None or not pub.platform_post_id:
+    if pub is None:
         return None
     if checkpoint != "manual":
         existing = db.scalar(select(MetricSnapshot).where(MetricSnapshot.publication_id == pub.id,
@@ -30,10 +30,25 @@ def collect_metrics(db: Session, payload: dict) -> MetricSnapshot | None:
         from app.integrations.simulated import SimulatedPublisher
 
         publisher = SimulatedPublisher(pub.platform)
+    if not pub.platform_post_id and not publisher.simulated:
+        return None  # publicada a mano sin id de la plataforma: las métricas se ingresan en el panel
     token = None if publisher.simulated else _account_token(db, account)
-    m = publisher.fetch_metrics(token, pub.platform_post_id, seed=checkpoint)
+    m = publisher.fetch_metrics(token, pub.platform_post_id or f"manual-{pub.id}", seed=checkpoint)
     snap = MetricSnapshot(publication_id=pub.id, checkpoint=None if checkpoint == "manual" else checkpoint,
                           raw_metrics_json=m.raw, **{f: getattr(m, f) for f in FIELDS})
+    db.add(snap)
+    db.flush()
+    return snap
+
+
+def record_manual_metrics(db: Session, pub: Publication, checkpoint: str, values: dict) -> MetricSnapshot:
+    """Métricas copiadas a mano desde la app (modo asistido). Una medición por hito; nunca se sobrescribe."""
+    cp = None if checkpoint == "manual" else checkpoint
+    if cp is not None and db.scalar(select(MetricSnapshot).where(MetricSnapshot.publication_id == pub.id,
+                                                                  MetricSnapshot.checkpoint == cp)):
+        raise ValueError(f"Ya existe la medición «{cp}» para esta publicación")
+    snap = MetricSnapshot(publication_id=pub.id, checkpoint=cp, raw_metrics_json={"source": "manual"},
+                          **{f: values.get(f) for f in FIELDS})
     db.add(snap)
     db.flush()
     return snap

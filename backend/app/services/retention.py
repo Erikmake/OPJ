@@ -11,7 +11,7 @@ from app.database.models import Clip, PublishingJob, Recording
 from app.services import audit
 from app.services.storage import get_storage
 
-PENDING = ["waiting", "in_progress", "submitted"]
+PENDING = ["waiting", "in_progress", "submitted", "ready"]
 
 
 def aware(dt: datetime | None) -> datetime | None:

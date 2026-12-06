@@ -9,10 +9,12 @@
    - Ajusta título, descripción y hashtags (botones *tiktok* / *instagram* para cada versión) → *Guardar texto*.
    - Marca las cuentas de destino, deja la hora vacía para usar el horario sugerido o elige una.
    - *Aprobar y programar* o *Rechazar*.
-5. **Calendario**: ve y reprograma lo pendiente.
-6. **Publicaciones**: enlaces y métricas a 24 h, 72 h y 7 días.
-7. **Aprendizaje**: *Analizar resultados*. Los patrones suben de nivel solo con evidencia suficiente; tú decides
+5. **Publicar** (a la hora programada): *Preparar video → Compartir a la app*, pega el texto (ya quedó copiado),
+   publica en TikTok/Instagram y aprieta *Ya lo publiqué*. Detalle en [MODO_ASISTIDO.md](MODO_ASISTIDO.md).
+6. **Calendario**: ve y reprograma lo pendiente.
+7. **Publicaciones**: enlaces y métricas a 24 h, 72 h y 7 días (en modo asistido, anótalas desde la app).
+8. **Aprendizaje**: *Analizar resultados*. Los patrones suben de nivel solo con evidencia suficiente; tú decides
    cuáles validar.
-8. **Costos**: gasto estimado por grabación, por video y proyección mensual.
+9. **Costos**: gasto estimado por grabación, por video y proyección mensual.
 
 Personaliza `instructions/manual_de_voz.md` con tu forma de hablar: es lo que más mejora los títulos y la selección.
