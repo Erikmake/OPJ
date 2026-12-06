@@ -181,3 +181,101 @@ def test_full_edit_with_recorded_audios_and_image(tmp_path, capsys):
     assert not (r2 > g2 + 15 and r2 > b2 + 15), (r2, g2, b2)
     textos = (salida / "textos.md").read_text(encoding="utf-8")
     assert "Audio aparte `gancho.wav`" in textos and "abre el video" in textos and "Audio aparte `parte.wav`" in textos
+
+
+# ----------------------------------------------------------------------------- imágenes sueltas y gráficos animados
+from app.services.overlays import TimedOverlay, build_overlay_layer, format_number, parse_number  # noqa: E402
+
+
+@pytest.mark.parametrize("text,expected", [("1.000", (1000.0, 0)), ("2,5", (2.5, 1)), ("250", (250.0, 0)),
+                                           ("$250 millones", (250.0, 0)), ("1.234,5", (1234.5, 1)), ("x", None)])
+def test_parse_number_understands_chilean_format(text, expected):
+    assert parse_number(text) == expected
+
+
+def test_format_number_uses_dots_for_thousands():
+    assert format_number(7000, 0) == "7.000" and format_number(2.5, 1) == "2,5"
+
+
+def _layer(spec, start=3.0, end=7.0):
+    cfg = video_config_copy()
+    return build_overlay_layer(None, [TimedOverlay(spec, start, end)], cfg, 1080, 30.0, 2.0)[1]
+
+
+def video_config_copy():
+    from app.config import video_config
+    return video_config()
+
+
+def test_counter_counts_up_to_the_final_value():
+    ev = _layer({"type": "counter", "value": "1.000", "prefix": "", "suffix": " propiedades", "label": "al mes"})
+    texts = [e.rsplit("}", 1)[-1] for e in ev if e.startswith("Dialogue: 2,") and "propiedades" in e]
+    assert len(texts) >= 8, "varios cuadros de animación"
+    assert texts[0].startswith("0") and texts[-1] == "1.000 propiedades"
+    values = [int(t.split(" ")[0].replace(".", "")) for t in texts]
+    assert values == sorted(values), "la cifra solo sube"
+
+
+def test_compare_draws_both_sides_and_vs():
+    ev = "\n".join(_layer({"type": "compare", "title": "Remates", "left": {"label": "Sin experiencia", "value": "0 %"},
+                          "right": {"label": "Con experiencia", "value": "100 %"}}))
+    for needle in ("0 %", "100 %", "Sin", "Con", "VS", "Remates"):  # las etiquetas pueden partirse en dos líneas
+        assert needle in ev
+    assert ev.count("experiencia") == 2
+
+
+@pytest.mark.parametrize("overlay,library,message", [
+    ({"type": "counter", "at_segment": 1, "value": "mucho"}, None, "necesita `value` numérico"),
+    ({"type": "compare", "at_segment": 1, "left": {"value": "1"}}, None, "necesita `left` y `right`"),
+    ({"type": "image", "at_segment": 1, "file": "mapa.jpg"}, None, "no se indicó la carpeta de materiales"),
+    ({"type": "image", "at_segment": 1, "file": "otra.jpg"}, lib_with(), "la imagen `otra.jpg`"),
+    ({"type": "image", "at_segment": 1, "file": "mapa.jpg", "mode": "mitad"}, lib_with(), "`mode` de la imagen"),
+    ({"type": "image", "at_segment": 1, "file": "mapa.jpg", "motion": "gira"}, lib_with(), "`motion` de la imagen"),
+])
+def test_new_overlay_types_are_checked(tmp_path, overlay, library, message):
+    with pytest.raises(editorial.PlanFileError, match=message):
+        _validate(tmp_path, {"overlays": [overlay]}, library)
+
+
+def test_image_overlay_is_accepted(tmp_path):
+    plan = _validate(tmp_path, {"overlays": [{"type": "image", "at_segment": 1, "file": "mapa.jpg", "mode": "card",
+                                              "motion": "pan", "text": "Mapa"}]}, lib_with())
+    assert plan.clips[0].overlays[0]["file"] == "mapa.jpg" and plan.clips[0].overlays[0]["mode"] == "card"
+
+
+def _frames(video, vf):
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-vf", f"fps=2,{vf},scale=1:1", "-pix_fmt", "rgb24",
+                          "-f", "rawvideo", "-"], capture_output=True).stdout
+    return [tuple(raw[i:i + 3]) for i in range(0, len(raw) - 2, 3)]
+
+
+def test_full_edit_with_loose_images_and_animated_graphics(tmp_path, capsys):
+    video = make_video(tmp_path / "grabacion.mp4", duration=40)
+    folder = tmp_path / "materiales"
+    folder.mkdir()
+    make_image(folder / "foto_roja.jpg", "red")
+    make_image(folder / "foto_verde.jpg", "green")
+    work, salida = tmp_path / "trabajo", tmp_path / "salida"
+    assert cli.main(["transcribe", str(video), "--out", str(work), "--material", str(folder)]) == 0
+    brief = (work / "para_el_agente.md").read_text(encoding="utf-8")
+    assert "foto_roja.jpg" in brief and "foto_verde.jpg" in brief
+    capsys.readouterr()
+    plan = _plan(first_segment=0, last_segment=6, ranges=[[0, 6]], overlays=[
+        {"type": "image", "at_segment": 1, "seconds": 3, "file": "foto_roja.jpg", "mode": "fullscreen", "motion": "zoom_in",
+         "text": "Pie de foto"},
+        {"type": "image", "at_segment": 3, "seconds": 3, "file": "foto_verde.jpg", "mode": "card", "motion": "pan"},
+        {"type": "counter", "at_segment": 5, "seconds": 3, "value": "1.000", "suffix": " casos", "label": "al mes"}])
+    (work / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    assert cli.main(["process", str(video), "--transcript", str(work / "transcripcion.json"), "--plan",
+                     str(work / "plan.json"), "--export", str(salida), "--material", str(folder)]) == 0
+    report = json.loads(capsys.readouterr().out)[0]
+    assert report["status"] == "processed" and report["clips"][0]["qc_passed"], report
+    out = salida / "clip-1.mp4"
+    whole = _frames(out, "null")
+    reds = [i for i, (r, g, b) in enumerate(whole) if r > g + 40 and r > b + 40]
+    assert len(reds) >= 3, f"la imagen roja a pantalla completa debe verse ≥ 1,5 s: {len(reds)} cuadros"
+    card = _frames(out, "crop=900:440:90:300")
+    greens = [i for i, (r, g, b) in enumerate(card) if g > r + 30 and g > b + 30]
+    assert len(greens) >= 2, "la imagen verde en marco aparece arriba"
+    assert not any(r > g + 40 and r > b + 40 for r, g, b in card[:3]), "al inicio no hay imagen (solo el gancho)"
+    assert media.measure_loudness(out) == pytest.approx(-14.0, abs=1.5)

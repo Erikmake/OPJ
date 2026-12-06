@@ -14,7 +14,8 @@ from app.services import audio_enhance, media
 from app.services.captions import Interval, build_ass, build_timeline, map_time, remap_words
 from app.services.material import AudioInsert
 from app.services.framing import Crop, compute_crop
-from app.services.overlays import TimedOverlay, build_overlay_layer, default_seconds
+from app.services.overlays import (IMAGE_CARD_H, IMAGE_CARD_W, TimedOverlay, build_overlay_layer, default_seconds,
+                                   overlay_window)
 from app.services.transcription import Segment, Word
 
 
@@ -54,6 +55,36 @@ def _music_track(cfg: dict) -> Path | None:
     folder = REPO_ROOT / cfg.get("directory", "music")
     tracks = sorted(p for p in folder.glob("*") if p.suffix.lower() in {".mp3", ".m4a", ".wav", ".aac"}) if folder.exists() else []
     return random.choice(tracks) if tracks else None
+
+
+def _image_filter(idx: int, label: str, spec: dict, start: float, end: float, W: int, H: int, fps: int,
+                  zone_y: int) -> tuple[str, int, int]:
+    """Cadena de FFmpeg para una imagen subida: encuadre, movimiento suave (zoom o paneo) y entrada/salida con fundido.
+
+    Devuelve (cadena, x, y) donde x, y es la posición en el video. `fullscreen` tapa todo el cuadro (se sigue oyendo tu audio);
+    `card` es un marco arriba y la cara sigue visible.
+    """
+    card = spec.get("mode") == "card"
+    w, h = (IMAGE_CARD_W, IMAGE_CARD_H) if card else (W, H)
+    n = max(1, int((end - start) * fps))
+    motion = spec.get("motion", "zoom_in")
+    cx, cy = "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
+    if motion == "zoom_out":
+        z, x = f"1.12-0.12*on/{n}", cx
+    elif motion == "pan":
+        z, x = "1.12", f"(iw-iw/zoom)*on/{n}"
+    elif motion == "none":
+        z, x = "1", cx
+    else:
+        z, x = f"1+0.12*on/{n}", cx
+    border = f",pad={w + 16}:{h + 16}:8:8:color=0xFFE500" if card else ""
+    fade = min(0.2, (end - start) / 4)
+    chain = (f"[{idx}:v]scale={2 * w}:{2 * h}:force_original_aspect_ratio=increase,crop={2 * w}:{2 * h},"
+             f"zoompan=z='{z}':x='{x}':y='{cy}':d=1:s={w}x{h}:fps={fps}{border},setsar=1,format=yuva420p,"
+             f"setpts=PTS+{start:.3f}/TB,fade=t=in:st={start:.3f}:d={fade:.2f}:alpha=1,"
+             f"fade=t=out:st={end - fade:.3f}:d={fade:.2f}:alpha=1[{label}]")
+    px, py = ((W - (w + 16)) // 2, zone_y) if card else (0, 0)
+    return chain, px, py
 
 
 def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
@@ -135,6 +166,22 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
     # 4. Subtítulos + gancho + gráficos + tarjetas (tiempos del video final, ya acelerado)
     ass_path = workdir / f"{name}.ass"
     drawn = 0
+    timed = []
+    for o in overlays or []:
+        at = map_time(float(o["at"]), timeline)
+        if at is not None:
+            ts = at / speed
+            timed.append(TimedOverlay(o, ts, ts + default_seconds(o)))
+    ov_cfg = cfg.get("overlays", {})
+    hook_card = any(pc["kind"] == "card" and pc["ins"].before_range is None for pc in pieces) and bool(hook)
+    hook_secs = (min(3.0, max(1.5, open_len / speed)) if opener else float(ov_cfg.get("hook_seconds", 2.0)))
+    hook_end = 0.0 if (not hook or hook_card or not ov_cfg.get("enabled", True)) else min(hook_secs, final_total)
+    image_wins = []  # imágenes subidas: se componen con FFmpeg en la misma ventana de tiempo que su pie de foto
+    for o in timed:
+        if o.spec.get("type") == "image" and o.spec.get("path"):
+            win = overlay_window(o, hook_end, float(ov_cfg.get("gap_after_hook", 0.25)), final_total)
+            if win:
+                image_wins.append((o.spec, *win))
     if cfg["captions"].get("enabled", True):
         words: list[Word] = []
         for pc in pieces:
@@ -146,13 +193,7 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
         words += remap_words(body_segments, timeline, speed)
         words.sort(key=lambda w: w.start)
         extra_style, extra_events = "", []
-        timed = []
-        for o in overlays or []:
-            at = map_time(float(o["at"]), timeline)
-            if at is not None:
-                ts = at / speed
-                timed.append(TimedOverlay(o, ts, ts + default_seconds(o)))
-        cards, hook_card = [], False
+        cards = []
         for pc in pieces:
             if pc["kind"] != "card":
                 continue
@@ -165,8 +206,7 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
         if hook or timed or cards:
             extra_style, extra_events = build_overlay_layer(
                 None if hook_card else hook, timed, cfg, W, final_total,
-                # con gancho hablado, la tarjeta dura lo que dura esa frase (entre 1,5 y 3 s)
-                min(3.0, max(1.5, open_len / speed)) if opener else float(cfg.get("overlays", {}).get("hook_seconds", 2.0)),
+                hook_secs,  # con gancho hablado, la tarjeta dura lo que dura esa frase (entre 1,5 y 3 s)
                 cards=cards, height=H)
             drawn = len(extra_events)
         ass_path.write_text(build_ass(words, cfg["captions"], W, H, extra_style, extra_events), encoding="utf-8")
@@ -230,10 +270,16 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
         n_in += 1
 
     speed_v = f",setpts=PTS/{speed}" if speed != 1.0 else ""
-    vf = f"[vc0]null{speed_v},fps={fps}"
-    if cfg["captions"].get("enabled", True):
-        vf += f",ass={ass_path.as_posix()}"
-    parts.append(vf + "[vout]")
+    parts.append(f"[vc0]null{speed_v},fps={fps}[vs]")
+    last = "vs"
+    for k, (spec, w_start, w_end) in enumerate(image_wins):  # imágenes subidas, antes de los textos
+        inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{w_end - w_start + 0.5:.3f}", "-i", str(spec["path"])]
+        chain, px, py = _image_filter(n_in, f"img{k}", spec, w_start, w_end, W, H, fps, int(ov_cfg.get("zone_y", 300)))
+        n_in += 1
+        parts.append(chain)
+        parts.append(f"[{last}][img{k}]overlay={px}:{py}:eof_action=pass:enable='between(t,{w_start:.3f},{w_end:.3f})'[vi{k}]")
+        last = f"vi{k}"
+    parts.append(f"[{last}]" + (f"ass={ass_path.as_posix()}" if cfg["captions"].get("enabled", True) else "null") + "[vout]")
 
     # 6. Voz: limpieza + ritmo + nivelación; volumen exacto con loudnorm en dos pasadas
     loudness: dict = {}

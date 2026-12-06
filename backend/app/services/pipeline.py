@@ -187,7 +187,10 @@ def process_recording(db: Session, payload: dict) -> None:
                                              library.images.get((i["card"] or {}).get("image", "")))
                                  for i in cut.inserts],
                         opener=cut.opener, opener_segments=[segments[cut.opener_segment]] if cut.opener_segment is not None else None,
-                        overlays=[{**o, "at": segments[o["at_segment"]].start} for o in p.overlays
+                        overlays=[{**o, "at": segments[o["at_segment"]].start,
+                                   **({"path": str(library.images[o["file"]])}
+                                      if o.get("type") == "image" and library and o.get("file") in library.images else {})}
+                                  for o in p.overlays
                                   if 0 <= o.get("at_segment", -1) < len(segments)])
                     cost_tracker.compute_seconds(db, "render", result.cpu_seconds, recording_id=rec.id, clip_id=clip.id)
                 with _Stage(db, "quality_control", rec.id, clip.id):

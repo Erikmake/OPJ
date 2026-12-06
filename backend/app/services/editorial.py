@@ -248,8 +248,13 @@ class _BarModel(BaseModel):
     display: str = ""  # texto a mostrar (p. ej. "50 %"); si falta se muestra el valor
 
 
+class _SideModel(BaseModel):
+    label: str = ""
+    value: str = ""
+
+
 class _OverlayModel(BaseModel):
-    type: str  # stat | bars | list | label
+    type: str  # stat | bars | list | label | counter | compare | image
     at_segment: int  # el gráfico aparece cuando empieza este segmento (debe estar dentro de los tramos elegidos)
     seconds: float = 0.0  # duración en pantalla; 0 = automática
     title: str = ""
@@ -258,6 +263,13 @@ class _OverlayModel(BaseModel):
     label: str = ""  # stat: qué significa la cifra
     items: list[str] = []  # list: hasta 4 puntos
     bars: list[_BarModel] = []  # bars: hasta 4 barras
+    prefix: str = ""  # counter: antes de la cifra («$»)
+    suffix: str = ""  # counter: después de la cifra («millones», «%»)
+    left: _SideModel | None = None  # compare: lado A
+    right: _SideModel | None = None  # compare: lado B
+    file: str = ""  # image: archivo de la carpeta de materiales
+    mode: str = "fullscreen"  # image: fullscreen (tapa la cara, sigue tu audio) | card (marco arriba, la cara se ve)
+    motion: str = "zoom_in"  # image: zoom_in | zoom_out | pan | none
 
 
 class _HookClipModel(BaseModel):
@@ -348,8 +360,10 @@ def system_prompt() -> str:
         "Usa solo audios que existan, con el nombre exacto; el gancho en audio sigue las mismas reglas de inicio.\n"
         "- `hook_overlay` es **obligatorio**: el gancho en pantalla de los primeros 2 s (`text` de ~7 palabras, `highlight`, `kicker`) "
         "y debe decir lo mismo que el gancho hablado.\n"
-        "- `overlays`: 3–6 gráficos (`stat`, `bars`, `list`, `label`) con `at_segment` dentro de los tramos elegidos. "
-        "Solo cifras que la persona dijo.\n"
+        "- `overlays`: 3–6 gráficos con `at_segment` dentro de los tramos elegidos: `stat`, `bars`, `list`, `label`, "
+        "`counter` (cifra que sube animada: `value` numérico + `prefix`/`suffix`/`label`), `compare` (`left` y `right` con `value` y `label`) e "
+        "`image` (una imagen subida: `file`, `mode` fullscreen = tapa la cara y sigue tu audio, o card = marco arriba con la cara visible; "
+        "`motion` zoom_in/zoom_out/pan/none; `text` = pie de foto). Solo cifras que la persona dijo.\n"
         "- `hook` es la frase literal del gancho hablado (la del `hook_clip`, ya recortada).\n"
         "- `hook_type`: pregunta | error_comun | cifra | historia | opinion | afirmacion.\n"
         "- `narrative_structure`: problema_solucion | historia | lista | opinion | explicacion.\n"
@@ -434,6 +448,30 @@ def _check_hook_words(k: int, where: str, words: list, *, hook: bool) -> None:
             f"Clip {k}: {where} empieza con «{bad}» («{shown}…»). Un gancho empieza con una afirmación completa "
             "(lugar, cifra o sujeto + verbo), nunca con conectores, saludos ni dudas. Quita esas palabras con "
             "`drop_start_words` o elige otra frase.")
+
+
+def _validate_new_overlay(k: int, o: _OverlayModel, library) -> None:
+    """Gráficos animados (counter, compare) e imágenes subidas por la persona (image)."""
+    where = f"`{o.type}` en el segmento {o.at_segment}"
+    if o.type == "counter":
+        from app.services.overlays import parse_number
+
+        if parse_number(o.value) is None:
+            raise PlanFileError(f"Clip {k}: el gráfico {where} necesita `value` numérico (p. ej. \"250\" o \"1.000\"); "
+                                "el texto va en `prefix`, `suffix` y `label`")
+    elif o.type == "compare":
+        if not (o.left and o.right and o.left.value.strip() and o.right.value.strip()):
+            raise PlanFileError(f"Clip {k}: el gráfico {where} necesita `left` y `right`, cada uno con `value` (y `label`)")
+    elif o.type == "image":
+        if library is None:
+            raise PlanFileError(f"Clip {k}: usa una imagen pero no se indicó la carpeta de materiales (`--material`)")
+        if o.file not in library.images:
+            have = ", ".join(library.images) or "ninguna"
+            raise PlanFileError(f"Clip {k}: la imagen `{o.file}` ({where}) no está en la carpeta de materiales (hay: {have})")
+        if o.mode not in ("fullscreen", "card"):
+            raise PlanFileError(f"Clip {k}: `mode` de la imagen debe ser `fullscreen` o `card`, no `{o.mode}`")
+        if o.motion not in ("zoom_in", "zoom_out", "pan", "none"):
+            raise PlanFileError(f"Clip {k}: `motion` de la imagen debe ser zoom_in, zoom_out, pan o none, no `{o.motion}`")
 
 
 def _validate_audios(k: int, c: _ClipModel, raw: list[list[int]], library) -> None:
@@ -525,8 +563,9 @@ def validate_clip_models(clips: list[_ClipModel], n_segments: int, segments: lis
                         "Saca el gancho de otra parte de la grabación (la frase más fuerte) o no uses `hook_clip`.")
         inside = {i for a, b in ranges for i in range(a, b + 1)}
         for o in c.overlays:
-            if o.type not in ("stat", "bars", "list", "label"):
-                raise PlanFileError(f"Clip {k}: tipo de gráfico desconocido `{o.type}` (usa stat, bars, list o label)")
+            if o.type not in ("stat", "bars", "list", "label", "counter", "compare", "image"):
+                raise PlanFileError(f"Clip {k}: tipo de gráfico desconocido `{o.type}` "
+                                    "(usa stat, bars, list, label, counter, compare o image)")
             if o.at_segment not in inside:
                 raise PlanFileError(f"Clip {k}: el gráfico `{o.type}` apunta al segmento {o.at_segment}, que no está en los tramos elegidos")
             if len(o.items) > 4 or len(o.bars) > 4:
@@ -535,6 +574,7 @@ def validate_clip_models(clips: list[_ClipModel], n_segments: int, segments: lis
                      or (o.type == "list" and not o.items) or (o.type == "label" and not o.text))
             if empty:
                 raise PlanFileError(f"Clip {k}: el gráfico `{o.type}` en el segmento {o.at_segment} no tiene contenido")
+            _validate_new_overlay(k, o, library)
 
 
 class PlanFileEditorial:
