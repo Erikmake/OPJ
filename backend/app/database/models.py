@@ -17,6 +17,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -51,6 +52,9 @@ class Account(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     # Publicación automática sin aprobación: desactivada salvo habilitación explícita
     auto_publish_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    # assisted: el sistema deja todo listo y avisa; la persona publica desde la app oficial y confirma.
+    # api: publicación por API oficial (requiere app aprobada por la plataforma).
+    publish_method: Mapped[str] = mapped_column(String(16), default="assisted", server_default="assisted")
     timezone: Mapped[str] = mapped_column(String(64), default="America/Santiago")
     created_at: Mapped[datetime] = created()
     __table_args__ = (UniqueConstraint("platform", "platform_account_id", name="uq_account_platform_id"),)
@@ -174,8 +178,10 @@ class PublishingJob(Base):
     # pending | approved | rejected
     approval_status: Mapped[str] = mapped_column(String(32), default="pending")
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # waiting | in_progress | submitted | published | failed | cancelled
+    # waiting | in_progress | submitted | ready (asistido: esperando que la persona publique) |
+    # published | failed | cancelled
     publishing_status: Mapped[str] = mapped_column(String(32), default="waiting", index=True)
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Clave de idempotencia interna: un clip se publica como máximo una vez por cuenta
     idempotency_key: Mapped[str] = mapped_column(String(200), unique=True)
     platform_publish_id: Mapped[str | None] = mapped_column(String(200))  # id de proceso en la plataforma
@@ -197,6 +203,8 @@ class Publication(Base):
     published_url: Mapped[str | None] = mapped_column(Text)
     published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     simulated: Mapped[bool] = mapped_column(Boolean, default=False)
+    # True si la publicó una persona en modo asistido (no por API)
+    manual: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     status: Mapped[str] = mapped_column(String(32), default="published")
 
 

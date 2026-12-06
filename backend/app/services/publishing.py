@@ -10,16 +10,19 @@ from pathlib import Path
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app.config import publishing_config
+from app.config import get_settings, publishing_config
 from app.database.models import Account, Clip, OAuthCredential, Publication, PublishingJob, Script
 from app.integrations import get_publisher
 from app.integrations.base import PublishRequest, PublishResult
-from app.services import audit, crypto
+from app.services import audit, crypto, notifier
 from app.services.queue import enqueue
 from app.services.scheduler import suggest_slots
 from app.services.storage import get_storage
 
 log = logging.getLogger(__name__)
+
+# Estados en los que una publicación sigue pendiente (no se borra el video ni se marca el clip como publicado)
+PENDING_STATES = ["waiting", "in_progress", "submitted", "ready"]
 
 
 class PublishingError(RuntimeError):
@@ -57,7 +60,7 @@ def approve_clip(db: Session, clip: Clip, account_ids: list[uuid.UUID],
             raise PublishingError(f"Cuenta {account_id} inexistente o deshabilitada")
         key = f"clip:{clip.id}:account:{account.id}"
         job = db.scalar(select(PublishingJob).where(PublishingJob.idempotency_key == key))
-        if job and job.publishing_status in ("published", "in_progress", "submitted"):
+        if job and job.publishing_status in ("published", "in_progress", "submitted", "ready"):
             jobs.append(job)  # ya publicado o en curso: nunca se duplica
             continue
         when = scheduled_at or (suggest_slots(db, account, 1) or [datetime.now(timezone.utc) + timedelta(hours=1)])[0]
@@ -83,16 +86,18 @@ def approve_clip(db: Session, clip: Clip, account_ids: list[uuid.UUID],
 
 def reject_clip(db: Session, clip: Clip, reason: str | None = None) -> None:
     for job in db.scalars(select(PublishingJob).where(PublishingJob.clip_id == clip.id,
-                                                       PublishingJob.publishing_status == "waiting")):
+                                                       PublishingJob.publishing_status.in_(["waiting", "ready"]))):
         job.publishing_status, job.approval_status = "cancelled", "rejected"
     clip.status = "rejected"
     audit.log(db, "clip_rejected", "clip", clip.id, {"reason": reason})
 
 
 def reschedule(db: Session, job: PublishingJob, when: datetime) -> PublishingJob:
-    if job.publishing_status != "waiting":
+    if job.publishing_status not in ("waiting", "ready"):
         raise PublishingError("Solo se pueden reprogramar publicaciones en espera")
     job.scheduled_at = when
+    job.publishing_status = "waiting"  # una publicación asistida pospuesta vuelve a avisar a la nueva hora
+    job.notified_at = None
     audit.log(db, "job_rescheduled", "publishing_job", job.id, {"scheduled_at": when.isoformat()})
     return job
 
@@ -112,26 +117,30 @@ def _claim(db: Session, job_id: uuid.UUID) -> bool:
     return res.rowcount == 1
 
 
-def _finish(db: Session, job: PublishingJob, account: Account, clip: Clip, res: PublishResult, simulated: bool) -> Publication:
+def _finish(db: Session, job: PublishingJob, account: Account, clip: Clip, res: PublishResult, simulated: bool,
+            manual: bool = False) -> Publication:
     pub = db.scalar(select(Publication).where(Publication.publishing_job_id == job.id))
     if pub is None:
         pub = Publication(publishing_job_id=job.id, account_id=account.id, clip_id=clip.id, platform=account.platform,
                           platform_post_id=res.platform_post_id, published_url=res.url,
-                          published_at=datetime.now(timezone.utc), simulated=simulated)
+                          published_at=datetime.now(timezone.utc), simulated=simulated, manual=manual)
         db.add(pub)
         db.flush()
     job.publishing_status = "published"
     job.error_message = None
     pending = db.scalar(select(PublishingJob).where(
-        PublishingJob.clip_id == clip.id, PublishingJob.publishing_status.in_(["waiting", "in_progress", "submitted"])))
+        PublishingJob.clip_id == clip.id, PublishingJob.publishing_status.in_(PENDING_STATES)))
     if pending is None:
         clip.status = "published"
-    for checkpoint, hours in publishing_config().get("metrics_checkpoints", {}).items():
-        enqueue(db, "collect_metrics", {"publication_id": str(pub.id), "checkpoint": checkpoint},
-                dedupe_key=f"metrics:{pub.id}:{checkpoint}", run_after=pub.published_at + timedelta(hours=int(hours)))
+    # Publicación manual sin API: las métricas se ingresan a mano (en modo simulado se generan de prueba)
+    if not manual or get_settings().publishing_mode == "simulated":
+        for checkpoint, hours in publishing_config().get("metrics_checkpoints", {}).items():
+            enqueue(db, "collect_metrics", {"publication_id": str(pub.id), "checkpoint": checkpoint},
+                    dedupe_key=f"metrics:{pub.id}:{checkpoint}",
+                    run_after=pub.published_at + timedelta(hours=int(hours)))
     audit.log(db, "published", "publication", pub.id,
               {"platform": account.platform, "account": account.account_name, "simulated": simulated,
-               "url": res.url})
+               "manual": manual, "url": res.url})
     return pub
 
 
@@ -140,6 +149,8 @@ def publish_job(db: Session, job_id: uuid.UUID) -> PublishingJob:
         return db.get(PublishingJob, job_id)
     job = db.get(PublishingJob, job_id)
     account, clip = db.get(Account, job.account_id), db.get(Clip, job.clip_id)
+    if account.publish_method == "assisted":
+        return _make_ready(db, job, account, clip)
     publisher = get_publisher(account.platform)
     max_attempts = int(publishing_config().get("retries", {}).get("max_attempts", 4))
     try:
@@ -200,3 +211,44 @@ def run_due_publications(db: Session, now: datetime | None = None) -> list[Publi
         PublishingJob.approval_status == "approved", PublishingJob.publishing_status == "waiting",
         PublishingJob.scheduled_at <= now)).all()
     return [publish_job(db, jid) for jid in due]
+
+
+# ----------------------------------------------------------------------------- modo asistido
+def caption_for(db: Session, job: PublishingJob, platform: str) -> str:
+    script = db.get(Script, job.script_id) if job.script_id else latest_script(db, job.clip_id, platform)
+    if script is None:
+        return ""
+    return notifier.build_caption(script.title, script.description, list(script.hashtags or []))
+
+
+def _make_ready(db: Session, job: PublishingJob, account: Account, clip: Clip) -> PublishingJob:
+    """Llegó la hora: el video queda listo para que la persona lo publique desde la app oficial."""
+    job.publishing_status = "ready"
+    job.error_message = None
+    db.commit()
+    try:
+        provider = notifier.notify_ready(platform=account.platform, account_name=account.account_name,
+                                         caption=caption_for(db, job, account.platform),
+                                         video_key=clip.storage_key, job_id=str(job.id))
+        job.notified_at = datetime.now(timezone.utc)
+        audit.log(db, "assisted_ready", "publishing_job", job.id, {"notified_by": provider})
+    except notifier.NotifyError as exc:
+        # El aviso falló, pero el video sigue disponible en el panel (pestaña Publicar)
+        job.error_message = str(exc)[:500]
+        audit.log(db, "notify_failed", "publishing_job", job.id, {"error": str(exc)[:300]})
+    db.commit()
+    return job
+
+
+def confirm_manual(db: Session, job: PublishingJob, url: str | None = None) -> Publication:
+    """La persona confirma que ya publicó el video desde la app de TikTok/Instagram."""
+    if job.publishing_status == "published":
+        pub = db.scalar(select(Publication).where(Publication.publishing_job_id == job.id))
+        if pub is not None:
+            return pub  # doble clic: no se duplica
+    if job.publishing_status not in ("ready", "waiting"):
+        raise PublishingError(f"La publicación está en estado '{job.publishing_status}'")
+    account, clip = db.get(Account, job.account_id), db.get(Clip, job.clip_id)
+    res = PublishResult("published", platform_post_id=None, url=(url or "").strip() or None)
+    pub = _finish(db, job, account, clip, res, simulated=False, manual=True)
+    return pub

@@ -15,9 +15,9 @@ import json
 import sys
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from app.database.models import Account, Clip, Recording
+from app.database.models import Account, Clip, CostEvent, ProcessingRun, Recording
 from app.database.session import get_sessionmaker
 from app.services import queue
 from app.services.learning import recommendations, run_learning
@@ -49,7 +49,20 @@ def cmd_process(files: list[str]) -> int:
         for rid in ids:
             rec = db.get(Recording, rid)
             clips = db.scalars(select(Clip).where(Clip.recording_id == rid)).all()
+            tokens = dict(db.execute(select(CostEvent.operation, func.sum(CostEvent.quantity))
+                                     .where(CostEvent.recording_id == rid, CostEvent.service == "llm")
+                                     .group_by(CostEvent.operation)).all())
+            usd = db.scalar(select(func.coalesce(func.sum(CostEvent.estimated_cost_usd), 0.0))
+                            .where(CostEvent.recording_id == rid)) or 0.0
+            stages: dict[str, float] = {}
+            for r in db.scalars(select(ProcessingRun).where(ProcessingRun.recording_id == rid)):
+                if r.finished_at:
+                    secs = (r.finished_at - r.started_at).total_seconds()
+                    stages[r.stage] = round(stages.get(r.stage, 0) + secs, 1)
             out.append({"recording": rec.original_filename, "status": rec.status, "error": rec.error_message,
+                        "duration_min": round((rec.duration or 0) / 60, 2),
+                        "llm_tokens": {k: int(v) for k, v in tokens.items()},
+                        "estimated_cost_usd": round(usd, 4), "stage_seconds": stages,
                         "clips": [{"id": str(c.id), "status": c.status, "duration": c.duration, "hook": c.hook,
                                    "file": c.storage_key, "qc_passed": (c.qc_report or {}).get("passed")}
                                   for c in clips]})
@@ -62,7 +75,8 @@ def cmd_seed_demo() -> int:
         for platform, name in (("tiktok", "demo_tiktok"), ("instagram", "demo_instagram")):
             exists = db.scalar(select(Account).where(Account.platform == platform, Account.account_name == name))
             if not exists:
-                db.add(Account(platform=platform, account_name=name, platform_account_id=f"sim-{platform}"))
+                db.add(Account(platform=platform, account_name=name, platform_account_id=f"sim-{platform}",
+                               publish_method="assisted"))
         db.commit()
     print("Cuentas simuladas listas")
     return 0

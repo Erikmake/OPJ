@@ -53,6 +53,11 @@ class Settings(BaseSettings):
     # Publicación: "simulated" nunca publica nada real
     publishing_mode: Literal["simulated", "live"] = "simulated"
 
+    # Aviso cuando un video está listo para publicar (modo asistido): none | telegram
+    notify_provider: Literal["none", "telegram"] = "none"
+    telegram_bot_token: str | None = None
+    telegram_chat_id: str | None = None
+
     tiktok_client_key: str | None = None
     tiktok_client_secret: str | None = None
     meta_app_id: str | None = None

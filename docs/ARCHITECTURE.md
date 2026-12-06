@@ -25,15 +25,18 @@
 3. El trabajador (`services/pipeline.py`): sondeo FFprobe → transcripción → directores → validación de cortes →
    render (silencios, 9:16, subtítulos, loudnorm) → control de calidad → `pending_review`.
 4. Panel: el usuario edita textos y aprueba cuentas/horario → `publishing_jobs` (clave de idempotencia por clip y cuenta).
-5. El trabajador publica a la hora programada y encola mediciones a 24 h / 72 h / 7 d.
+5. A la hora programada: en cuentas **asistidas** el video pasa a `ready`, se avisa por Telegram y la persona publica
+   desde la app oficial y confirma; en cuentas **API** el trabajador publica solo. Luego se miden 24 h / 72 h / 7 d
+   (por API o anotadas a mano).
 6. Una vez al día: limpieza de archivos vencidos y análisis de aprendizaje.
 
 ## Estados
 - Grabación: `awaiting_upload → uploaded → processing → processed | failed | no_content`
 - Clip: `rendering → pending_review | qc_failed | render_failed → approved | rejected → published`
-- Publicación: `waiting → in_progress → submitted → published | failed | cancelled`
+- Publicación por API: `waiting → in_progress → submitted → published | failed | cancelled`
+- Publicación asistida: `waiting → ready` (aviso enviado) `→ published` (la persona confirma) o vuelve a `waiting` si se pospone
 
 ## Pendiente conocido
 - Zoom discreto en momentos de énfasis (parámetro listo, filtro no implementado).
-- Integraciones reales TikTok/Instagram y conexión OAuth desde el panel (Fase 5).
+- Integraciones por API TikTok/Instagram y conexión OAuth desde el panel (Fase 5b).
 - Costo por cuenta en el panel de costos (los eventos ya admiten `account_id`).
