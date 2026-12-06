@@ -18,6 +18,9 @@ VideoBrain: editor automático de videos cortos + publicación + aprendizaje. Ve
 - **Edición desde el chat:** si el usuario sube un video o pide editar uno, sigue
   `.claude/skills/editar-video/SKILL.md`: tú escribes el plan editorial (no uses la API de Claude ni pidas claves).
   Esto es uso interactivo del plan del usuario; lo prohibido es sacar credenciales de la sesión para automatizar.
+- **Gancho:** todo video abre con un gancho de ~2 s (`hook_clip` + `hook_overlay`): una afirmación completa que se
+  entiende sola, nunca con conectores («ya que», «entonces»), saludos ni dudas. Reglas en
+  `instructions/manual_ganchos_y_graficos.md`; el programa las valida (`validate_clip_models`).
 
 ## Comandos
 ```bash

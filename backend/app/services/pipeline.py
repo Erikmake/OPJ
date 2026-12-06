@@ -24,7 +24,7 @@ from app.database.models import (
 )
 from app.services import cost_tracker, media
 from app.services.clip_selector import validate_proposals
-from app.services.editorial import content_hash, get_editorial, prompt_bundle
+from app.services.editorial import content_hash, get_editorial, prompt_bundle, trimmed_words
 from app.services.storage import get_storage
 from app.services.transcription import Segment, get_transcriber
 from app.services.video_editor import render_clip
@@ -181,6 +181,7 @@ def process_recording(db: Session, payload: dict) -> None:
                     result = render_clip(
                         src, probe, cut.start, cut.end, [segments[i] for i in cut.segment_indices()],
                         workdir, f"clip-{clip.id}", spans=cut.spans, hook=p.hook_overlay,
+                        opener=cut.opener, opener_segments=[segments[cut.opener_segment]] if cut.opener_segment is not None else None,
                         overlays=[{**o, "at": segments[o["at_segment"]].start} for o in p.overlays
                                   if 0 <= o.get("at_segment", -1) < len(segments)])
                     cost_tracker.compute_seconds(db, "render", result.cpu_seconds, recording_id=rec.id, clip_id=clip.id)
@@ -193,6 +194,12 @@ def process_recording(db: Session, payload: dict) -> None:
                     report["speech_wpm"] = result.wpm
                     report["audio"] = result.loudness
                     report["hook_overlay"] = p.hook_overlay
+                    if cut.opener:
+                        report["hook_clip"] = {"segment": cut.opener_segment, "seconds": round(cut.opener[1] - cut.opener[0], 1),
+                                               "from": round(cut.opener[0], 1),
+                                               "text": " ".join(w.word for w in trimmed_words(
+                                                   segments[cut.opener_segment], int(p.hook_clip.get("drop_start_words", 0)),
+                                                   int(p.hook_clip.get("drop_end_words", 0))))}
                     report["overlays"] = [o.get("type") for o in p.overlays]
                 clip.duration = result.duration
                 clip.qc_report = report

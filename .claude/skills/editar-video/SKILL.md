@@ -42,8 +42,15 @@ Genera `transcripcion.json` y `para_el_agente.md`. Avísale al usuario cuánto t
   videos si el usuario lo pide (y sube `clips.max_clips_per_recording` en `config/video.yaml`).
 - Material: suma los tiempos de los tramos; el programa acelera hasta 1,25×, así que ~70 s de material dan ~55 s de
   video. Nunca más de ~75 s de material, mínimo 12. Cada video debe entenderse solo: gancho, desarrollo y cierre.
-- **Gancho y gráficos son obligatorios** (manual de ganchos y gráficos, dentro de `para_el_agente.md`):
-  `hook_overlay` (texto de ~7 palabras que se ve los primeros 2 s) y 3–6 `overlays` (`stat`, `bars`, `list`, `label`)
+- **Gancho (obligatorio):** es una **afirmación completa de ~2 s** («En Chile se rematan mil propiedades al mes»), la
+  frase más fuerte de TODA la grabación, que se pone **antes** del video (`hook_clip`: segmento + palabras a quitar al
+  inicio/final). Se corta ahí y el video parte desde el principio de la idea como si nada; la frase vuelve a aparecer
+  después, explicada. **Nunca empieza** con «ya que», «entonces», «y», «pero», «o sea», saludos, relleno ni dudas:
+  recórtalo por palabra (`drop_start_words`). El programa rechaza el plan si lo incumples. Antes de escribir el plan,
+  mira la primera palabra de tu gancho y la del cuerpo. Si no hay frase suelta que sirva, el cuerpo abre con la afirmación
+  fuerte y no usas `hook_clip`. Tramos con recorte: `[primero, último, quitar_inicio, quitar_final]`.
+- **Gancho en pantalla y gráficos son obligatorios** (manual de ganchos y gráficos, dentro de `para_el_agente.md`):
+  `hook_overlay` (~7 palabras que dicen lo mismo que el gancho hablado) y 3–6 `overlays` (`stat`, `bars`, `list`, `label`)
   con `at_segment` dentro de los tramos. Solo cifras que la persona dijo; si la transcripción de una cifra es
   dudosa, no la muestres y avísale al usuario.
 - Escribe `trabajo/<nombre>/plan.json` con el formato del ejemplo (solo JSON válido). Si nada vale la pena,
@@ -57,7 +64,7 @@ python -m app.cli process trabajo/<nombre>/original.mp4 \
 ```
 - Si dice `Plan inválido`, corrige el JSON y repite.
 - Revisa en la salida que el clip tenga `qc_passed: true`. Si falló, lee `qc_report` y dilo con claridad.
-- Verifica el resultado tú mismo con cuadros: el gancho debe verse en el segundo 1 y los gráficos en su momento:
+- Verifica el resultado tú mismo con cuadros: el gancho debe verse en el segundo 1, y el audio del gancho (`hook_clip` en `textos.md`) debe ser la afirmación limpia; los gráficos, en su momento:
   `ffmpeg -v error -ss 1 -i salida/<nombre>/clip-1.mp4 -frames:v 1 /tmp/cuadro.jpg` y míralo (repite en 6, 17, 31 s).
   No puedes oír el audio: mídelo (`ffmpeg -i clip-1.mp4 -af ebur128 -f null -`, objetivo −14 LUFS) y pide al usuario que
   lo escuche; el reporte indica velocidad aplicada y tipo de limpieza de ruido (`speed`, `audio.denoise`).

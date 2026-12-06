@@ -17,8 +17,10 @@ from app.services.transcription import Segment, Word
 from .conftest import SEGMENTS, make_video
 
 
-def seg(a, b, text="hola mundo cada uno"):
-    return Segment(a, b, text, [Word(a, b, w) for w in text.split()])
+def seg(a, b, text="cada mes se rematan mil propiedades"):
+    ws = text.split()
+    step = (b - a) / len(ws)
+    return Segment(a, b, text, [Word(a + i * step, a + (i + 1) * step, w) for i, w in enumerate(ws)])
 
 
 def prop(ranges, **kw):
@@ -195,6 +197,10 @@ def test_system_prompt_teaches_hook_graphics_and_single_video():
     for needle in ("Manual de ganchos y gráficos", "`hook_overlay` es **obligatorio**", "un solo clip", "`ranges`"):
         assert needle in text
     assert "manual_ganchos" in editorial.prompt_bundle()  # se versiona con el resto de los prompts
+    for needle in ("`hook_clip`", "Nunca empieza", "quitar_al_inicio", "decir lo mismo que el gancho hablado"):
+        assert needle in text, needle
+    manual = editorial.prompt_bundle()["manual_ganchos"]
+    assert "En Chile se rematan mil propiedades al mes" in manual and "Ya que en Chile" in manual
 
 
 # ----------------------------------------------------------------------------- edición completa de punta a punta
@@ -233,3 +239,111 @@ def test_full_edit_single_video_from_chat(tmp_path, capsys):
     assert len(a) == len(b) == 108 * 42
     diff = sum(abs(x - y) for x, y in zip(a, b)) / len(a)
     assert diff > 8, "la franja superior debe mostrar el gancho (tarjeta con texto) y luego otra cosa"
+
+
+# ----------------------------------------------------------------------------- gancho: recorte por palabra y gancho aparte
+def test_selector_trims_words_inside_a_range():
+    segs = [seg(0, 6, "ya que en chile se rematan mil propiedades"), seg(10, 20), seg(20, 36)]
+    c = validate_proposals([prop([(0, 2)], trims=[(2, 0)])], segs, 40.0)[0]
+    en = segs[0].words[2].start
+    assert c.spans[0][0] == pytest.approx(en - 0.15, abs=0.01), "el tramo empieza en «en», sin «Ya que»"
+
+
+def test_hook_clip_becomes_an_opener_outside_the_body():
+    segs = [seg(i * 10, i * 10 + 10) for i in range(12)]
+    segs[9] = seg(90, 100, "en chile se rematan mil propiedades al mes")
+    hc = {"segment": 9, "drop_start_words": 0, "drop_end_words": 4}
+    c = validate_proposals([prop([(0, 4)], hook_clip=hc)], segs, 120.0)[0]
+    assert c.opener_segment == 9 and 89.9 <= c.opener[0] < 100
+    assert c.opener[1] - c.opener[0] == pytest.approx(4 * 1.25 + 0.16, abs=0.05), "solo las 4 primeras palabras"
+    assert c.ranges == [(0, 4)], "el cuerpo no cambia: sigue desde el principio"
+
+
+def _hook_plan(**hc):
+    return _plan(first_segment=0, last_segment=6, ranges=[[0, 6]], hook_clip={"segment": 3, **hc})
+
+
+def _segs_for_hook(text, a=14.0, b=16.0):
+    segs = [seg(i * 5, i * 5 + 5) for i in range(7)]
+    segs[3] = seg(a, b, text)
+    return segs
+
+
+def _validate_with(tmp_path, plan, segs):
+    f = tmp_path / "plan.json"
+    f.write_text(json.dumps(plan), encoding="utf-8")
+    return editorial.PlanFileEditorial(f).plan(segs, 35.0)
+
+
+@pytest.mark.parametrize("text,drop,message", [
+    ("ya que en chile se rematan mil propiedades", 0, "empieza con «ya»"),
+    ("entonces hay todo un mundo de negocios", 0, "empieza con «entonces»"),
+    ("a ver si podemos juntar fondos para esto", 0, "empieza con «a ver»"),
+    ("hola amigos de todo el canal", 0, "empieza con «hola»"),
+])
+def test_hook_clip_rejects_bad_starts(tmp_path, text, drop, message):
+    with pytest.raises(editorial.PlanFileError, match=message):
+        _validate_with(tmp_path, _hook_plan(drop_start_words=drop), _segs_for_hook(text))
+
+
+def test_hook_clip_accepts_a_clean_start_after_trimming(tmp_path):
+    segs = _segs_for_hook("ya que en chile se rematan mil propiedades")
+    plan = _validate_with(tmp_path, _hook_plan(drop_start_words=2), segs)
+    assert plan.clips[0].hook_clip == {"segment": 3, "drop_start_words": 2, "drop_end_words": 0}
+
+
+def test_hook_clip_must_last_between_one_and_four_seconds(tmp_path):
+    with pytest.raises(editorial.PlanFileError, match="debe durar entre 1 y 4 s"):
+        _validate_with(tmp_path, _hook_plan(), _segs_for_hook("en chile se rematan mil propiedades", 14, 20))
+    with pytest.raises(editorial.PlanFileError, match="debe durar entre 1 y 4 s"):
+        _validate_with(tmp_path, _hook_plan(), _segs_for_hook("en chile se rematan mil propiedades", 14, 14.5))
+
+
+def test_hook_clip_cannot_repeat_the_start_of_the_body(tmp_path):
+    plan = _plan(first_segment=0, last_segment=6, ranges=[[3, 6]], hook_clip={"segment": 3})
+    with pytest.raises(editorial.PlanFileError, match="se repetiría pegado"):
+        _validate_with(tmp_path, plan, _segs_for_hook("en chile se rematan mil propiedades"))
+
+
+def test_body_may_start_with_a_greeting_only_when_there_is_a_spoken_hook(tmp_path):
+    segs = [seg(i * 5, i * 5 + 5, "hola amigos como estan hoy" if i == 0 else "cada mes se rematan mil propiedades")
+            for i in range(7)]
+    with pytest.raises(editorial.PlanFileError, match="el cuerpo del video"):
+        _validate_with(tmp_path, _plan(ranges=[[0, 6]]), segs)  # sin gancho hablado, el inicio ES el gancho
+    segs[3] = seg(14, 16, "en chile se rematan mil propiedades")
+    assert _validate_with(tmp_path, _hook_plan(), segs).clips  # con gancho aparte, el saludo es válido
+
+
+def test_body_cannot_start_with_a_connector(tmp_path):
+    segs = [seg(i * 5, i * 5 + 5) for i in range(7)]
+    segs[0] = seg(0, 5, "ya que en chile se rematan mil propiedades")
+    segs[3] = seg(14, 16, "cada mes se rematan mil propiedades")
+    with pytest.raises(editorial.PlanFileError, match="empieza con «ya»"):
+        _validate_with(tmp_path, _hook_plan(), segs)
+
+
+def test_trim_counts_are_checked(tmp_path):
+    segs = [seg(i * 5, i * 5 + 5) for i in range(7)]
+    with pytest.raises(editorial.PlanFileError, match="quitas más palabras"):
+        _validate_with(tmp_path, _plan(ranges=[[0, 6, 99, 0]]), segs)
+
+
+def test_full_edit_with_spoken_hook_in_front(tmp_path, capsys):
+    video = make_video(tmp_path / "grabacion.mp4", duration=40)
+    work, salida = tmp_path / "trabajo", tmp_path / "salida"
+    assert cli.main(["transcribe", str(video), "--out", str(work)]) == 0
+    capsys.readouterr()
+    # gancho: «es el flujo de caja» (segmento 3, quitando «Lo primero que reviso en cualquier negocio»)
+    plan = _plan(first_segment=0, last_segment=6, ranges=[[0, 2], [4, 6]],
+                 hook_clip={"segment": 3, "drop_start_words": 7, "drop_end_words": 0},
+                 hook_overlay={"kicker": "Pymes", "text": "Todo parte por el flujo de caja", "highlight": "flujo"},
+                 overlays=[{"type": "label", "at_segment": 4, "seconds": 3, "text": "Lo primero que reviso"}])
+    (work / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    assert cli.main(["process", str(video), "--transcript", str(work / "transcripcion.json"),
+                     "--plan", str(work / "plan.json"), "--export", str(salida)]) == 0
+    report = json.loads(capsys.readouterr().out)[0]
+    assert report["status"] == "processed" and report["clips"][0]["qc_passed"], report
+    textos = (salida / "textos.md").read_text(encoding="utf-8")
+    assert "Gancho hablado" in textos and "es el flujo de caja" in textos
+    out = salida / "clip-1.mp4"
+    assert media.measure_loudness(out) == pytest.approx(-14.0, abs=1.5)
