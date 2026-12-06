@@ -9,15 +9,38 @@ output:
   audio_codec: aac
   audio_bitrate: 160k
   audio_rate: 48000
-  loudness_target_lufs: -14   # estándar habitual en redes sociales
+  loudness_target_lufs: -14   # estándar habitual en redes sociales; se logra con loudnorm en 2 pasadas
 
 clips:
   min_duration: 12        # se permiten clips cortos si la idea está completa
   target_min: 30
   target_max: 60
   max_duration: 60
-  max_clips_per_recording: 3
+  max_clips_per_recording: 1   # un solo video por grabación (unido con los mejores tramos); súbelo para sacar varios
   pad_seconds: 0.15
+
+# Voz: viento, ruido, claridad y volumen parejo (ver services/audio_enhance.py). Idéntico resultado sin importar
+# si se grabó bajo, alto, con viento o en la calle.
+audio:
+  enabled: true
+  highpass_hz: 90                       # corta el viento y los golpes de aire (graves sin voz)
+  denoise:
+    rnnoise_model: models/rnnoise-sh.rnnn   # lo descarga scripts/setup_editor.sh; sin él se usa solo afftdn
+    rnnoise_mix: 1.0
+    fft_reduction_db: 12                # segunda limpieza (FFT) sobre lo que deja la red neuronal
+    fft_noise_floor_db: -50
+  presence_eq: true                     # -2 dB en 250 Hz (retumbo) y +2,5 dB en 3,5 kHz (claridad de la voz)
+  leveler: {frame_ms: 250, gauss: 15, peak: 0.9, max_gain_db: 30, compress: 10}   # dynaudnorm: parejo y sin picos
+  pre_limit_db: -9                      # tope de picos antes de subir el volumen (permite llegar a -14 LUFS)
+  true_peak_db: -1.5
+  lra: 9
+
+# Ritmo: se mide cuántas palabras por minuto se hablan (sin pausas) y se acelera hasta un objetivo común.
+speed:
+  enabled: true
+  target_wpm: 185         # ritmo de habla objetivo de todos los videos
+  min: 1.0                # nunca se ralentiza
+  max: 1.25               # tope para que la voz no suene artificial
 
 silence:
   enabled: true
@@ -28,6 +51,16 @@ silence:
 framing:
   face_tracking: true     # requiere opencv-python-headless (si no está, se centra el encuadre)
   sample_frames: 12
+
+# Gancho de los primeros segundos y gráficos (cifras, barras, listas, etiquetas). Ver services/overlays.py.
+overlays:
+  enabled: true
+  hook_seconds: 2.0       # el gancho en pantalla dura 2 s desde el primer cuadro
+  gap_after_hook: 0.25
+  zone_y: 300             # franja superior de gráficos (deja libre la interfaz de TikTok/IG y la cara)
+  card_color: "&H00281C14"
+  card_alpha: "&H30&"
+  bar_bg_color: "&H00604A3A"
 
 captions:
   enabled: true

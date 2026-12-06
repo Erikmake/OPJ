@@ -17,6 +17,7 @@ def _plan(first: int, last: int) -> dict:
             "target_audience": "Dueños de pymes", "hook": "La mayoría de las pymes",
             "editorial_decision": "publish", "reasoning": "Idea completa y útil",
             "clips": [{"first_segment": first, "last_segment": last, "hook": "La mayoría de las pymes",
+                       "hook_overlay": {"kicker": "Pymes", "text": "El error que más plata cuesta", "highlight": "plata"},
                        "topic": "margen", "hook_type": "error_comun", "narrative_structure": "problema_solucion",
                        "reasoning": "Problema y solución en un solo bloque",
                        "tiktok": COPY, "instagram": {**COPY, "title": "Vender más no es ganar más"}}]}

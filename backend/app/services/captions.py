@@ -37,7 +37,8 @@ def map_time(t: float, timeline: list[Interval]) -> float | None:
     return None
 
 
-def remap_words(segments: list[Segment], timeline: list[Interval]) -> list[Word]:
+def remap_words(segments: list[Segment], timeline: list[Interval], speed: float = 1.0) -> list[Word]:
+    """Palabras con tiempos del video final. `speed` > 1 acorta los tiempos (el video se acelera)."""
     words: list[Word] = []
     for seg in segments:
         for w in seg.words:
@@ -49,7 +50,7 @@ def remap_words(segments: list[Segment], timeline: list[Interval]) -> list[Word]
                 e = last.out_start + last.length
             if e - s < 0.05:
                 e = s + 0.05
-            words.append(Word(s, e, w.word))
+            words.append(Word(s / speed, e / speed, w.word))
     return words
 
 
@@ -65,7 +66,9 @@ def _clean(text: str) -> str:
     return text.replace("\\", "/").replace("{", "(").replace("}", ")").replace("\n", " ").strip()
 
 
-def build_ass(words: list[Word], cfg: dict, width: int, height: int) -> str:
+def build_ass(words: list[Word], cfg: dict, width: int, height: int, extra_style: str = "",
+              extra_events: list[str] | None = None) -> str:
+    """Subtítulos (+ estilos y eventos extra, p. ej. gancho y gráficos de overlays.py)."""
     font, size = cfg.get("font", "DejaVu Sans"), int(cfg.get("font_size", 82))
     primary, hl = cfg.get("primary_color", "&H00FFFFFF"), cfg.get("highlight_color", "&H0000E5FF")
     outline_c, outline = cfg.get("outline_color", "&H00000000"), int(cfg.get("outline", 6))
@@ -80,7 +83,7 @@ def build_ass(words: list[Word], cfg: dict, width: int, height: int) -> str:
         "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, "
         "MarginR, MarginV, Encoding\n"
         f"Style: Default,{font},{size},{primary},{primary},{outline_c},&H64000000,-1,0,0,0,100,100,0,0,1,"
-        f"{outline},2,2,60,60,{margin_v},1\n\n"
+        f"{outline},2,2,60,60,{margin_v},1\n{extra_style}\n"
         "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
     lines = []
@@ -99,4 +102,4 @@ def build_ass(words: list[Word], cfg: dict, width: int, height: int) -> str:
                 f"{{\\c{hl}}}{tok}{{\\c{primary}}}" if k == wi else tok for k, tok in enumerate(tokens)
             )
             lines.append(f"Dialogue: 0,{_ts(start)},{_ts(end)},Default,,0,0,0,,{text}")
-    return header + "\n".join(lines) + "\n"
+    return header + "\n".join(lines + list(extra_events or [])) + "\n"
