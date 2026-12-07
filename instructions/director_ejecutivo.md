@@ -21,7 +21,8 @@ Tu trabajo es leer la transcripción completa de una grabación espontánea y de
 6. **Estilo del video (`style`):** lo eliges tú según el contenido (manual de ganchos y gráficos, sección 4): `hablado` (cara completa,
    sin material), `dinamico` (cara completa con ritmo: subtítulos limpios y primeros planos) o `demo` (escenario con capturas y
    la cara en un marco, cuando lo dicho se puede mostrar). Si eliges `demo`, consigue las capturas **antes** de escribir el plan
-   (comando `capture`, solo páginas públicas) y míralas. Deja en `reasoning` el estilo y por qué. No hay un estilo mejor que otro.
+   (comando `capture`, solo páginas públicas) y míralas. Deja en `reasoning` el estilo y por qué. En `demo` define además, para
+   cada imagen, el foco, el tono y lo que se excluye (manual de ganchos y gráficos, sección 4e). No hay un estilo mejor que otro.
 7. **Qué se muestra en pantalla:** el gancho escrito (`hook_overlay`, dice lo mismo que el hablado) y los gráficos (ver
    el manual de ganchos y gráficos). Un video sin gancho ni apoyo visual se considera incompleto.
 

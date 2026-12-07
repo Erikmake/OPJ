@@ -201,6 +201,7 @@ def test_system_prompt_teaches_hook_graphics_and_single_video():
         assert needle in text, needle
     manual = editorial.prompt_bundle()["manual_ganchos"]
     assert "En Chile se rematan mil propiedades al mes" in manual and "Ya que en Chile" in manual
+    assert "4e. Dirección de arte" in manual and "Exclusiones" in manual  # llega al director y se versiona con el resto
 
 
 # ----------------------------------------------------------------------------- edición completa de punta a punta
