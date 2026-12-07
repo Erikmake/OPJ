@@ -102,7 +102,8 @@ Se muestran en la franja superior, sin tapar la cara ni los subtítulos. Máximo
 | `label` | Marcar de qué se habla (p. ej. «Forma 1: …») | `text` (máx. ~8 palabras), `seconds` ≈ 2,5 |
 | `counter` | Una cifra que **sube animada** desde 0 (más llamativa que `stat`) | `value` numérico («1.000», «250», «2,5»), `prefix` («$»), `suffix` («millones», «%»), `label`, `seconds` ≈ 3,5 |
 | `compare` | Dos valores frente a frente (antes/después, con/sin) | `title`, `left` y `right` con `value` y `label`, `seconds` ≈ 4 |
-| `image` | Una **imagen que subió la persona** (foto, mapa, captura) con movimiento suave | `file` (nombre exacto), `mode`, `motion`, `text` (pie de foto), `seconds` ≈ 3 |
+| `image` | Una **imagen del material** (foto, mapa, captura de pantalla) con movimiento suave | `file` (nombre exacto), `mode`, `motion`, `text` (pie de foto), `callout` (solo `demo`), `seconds` ≈ 3 |
+| `cta` | Cierre: tarjeta «tutorial / enlace» con etiqueta de marcador | `title`, `text` («enlace en mi perfil»), `file` (miniatura, opcional), `meta` (p. ej. «14:22», solo si la persona lo dijo), `seconds` ≈ 4 |
 
 Reglas:
 - Solo cifras y datos que la persona **dijo**. No inventes porcentajes, montos ni comparaciones.
@@ -137,7 +138,57 @@ lugar, una foto del bien, una captura del dato. No siempre habrá imágenes ni a
   ya deja subtítulos y gráficos fuera de esas zonas. Los textos del gancho son de 3–7 palabras.
 - Un video, una idea: si aparece una segunda idea distinta, queda para otro video.
 
-## 4. Lo que NO decides tú (lo hace el programa)
+## 4. Estilos de video (los elige el director)
+No todos los videos se ven igual. Antes de escribir los gráficos, **elige el estilo** con `style` (por defecto `hablado`). No uses un
+estilo por costumbre: elige el que el contenido pide. Si dudas, `hablado`.
+
+| `style` | Se ve así | Elígelo cuando |
+|---|---|---|
+| `hablado` | La cara a pantalla completa, subtítulos grandes en mayúsculas, gráficos en la franja de arriba. | La persona habla a cámara con una opinión o experiencia y no hay nada que mostrar. |
+| `dinamico` | Igual de cara completa, pero subtítulos limpios (minúsculas, 1–2 palabras, la palabra clave con marcador), **primeros planos** de la cara y gráficos más seguidos. | Hay muchas ideas o cifras y no hay material para mostrar; el video necesita ritmo. |
+| `demo` | **Escenario arriba** (capturas, mapas, documentos, gráficos) y **la cara en un marco abajo**, subtítulos limpios entre ambos. | Lo que se dice se puede **mostrar**: una herramienta, un sitio, una plataforma, un plano, un mapa, un documento, un resultado. |
+
+Cómo decidir: (1) ¿lo que dice se puede mostrar y tengo, o puedo conseguir, imágenes reales? → `demo`. (2) Si no, ¿hay ≥ 5 ideas o
+cifras, o habla muy rápido? → `dinamico`. (3) Si no → `hablado`. Anota en `reasoning` el estilo y por qué. Si no consigues el
+material que `demo` necesita, usa `dinamico`: **nunca rellenes el escenario con imágenes inventadas o que no vengan de la fuente real**.
+
+### 4a. Estilo `demo`: el escenario
+- **Cada concepto, su imagen:** la imagen cambia cada ~2–4 s, atada a la palabra que se dice (`at_word`: la palabra del segmento en que
+  entra, contando desde 0 como aparecen en la transcripción; sin `at_word` entra al inicio del segmento). El escenario no debería quedar
+  vacío más de ~1 s: encadena `image`, `stat`, `counter`, `list`, `compare`, `label`.
+- **Resalta lo importante:** en una `image` con una captura, `callout: [x, y, ancho, alto]` (valores entre 0 y 1, medidos sobre la imagen)
+  dibuja un recuadro amarillo y acerca la imagen a esa zona. Para ubicarlo, **mira la imagen** (ábrela con la herramienta de lectura)
+  antes de escribir el plan. Un recuadro por imagen, sobre el dato que se está nombrando.
+- **Material real, nada inventado:** solo imágenes de la carpeta de materiales: capturas que sacaste con `capture`, o archivos que subió la
+  persona. Cada captura va con su fuente en `text` («Fuente: sitio X») cuando es de un tercero. No muestres datos personales de
+  terceros (nombres, RUT, direcciones de personas); si la captura los trae, elige otra o recorta con `--selector`.
+- **Título:** el `hook_overlay` se dibuja arriba del escenario; el `kicker` nombra la herramienta o el tema.
+- No uses `zooms`: la cara va en un marco fijo.
+
+### 4b. Cómo conseguir las capturas (lo haces tú, antes de escribir el plan)
+```bash
+python -m app.cli capture https://sitio.publico/pagina --out trabajo/<nombre>/materiales/pagina.png \
+  [--selector "css"] [--full] [--scroll 600] [--width 1280 --height 900] [--wait 1500] [--dark]
+```
+- Solo páginas **públicas**: sin iniciar sesión, sin contraseñas ni cookies de la persona. Si la página pide entrar, no se captura.
+- Si responde `SIN_ACCESO`, el entorno no deja llegar a ese sitio: no insistas ni busques rodeos; dile a la persona qué sitio hace falta
+  permitir (o pídele la captura) y mientras tanto usa `dinamico`. Si es una plataforma de la propia persona, pide la dirección pública.
+- Después de capturar, **mira cada imagen** (¿se ve lo que quieres mostrar?, ¿hay datos personales?). Usa `--selector` para acotar.
+- Ponles nombres claros (`mapa.png`, `tabla-puertas.png`) y pasa la carpeta con `--material` en `transcribe` y en `process`.
+
+### 4c. Primeros planos y subtítulos (`dinamico`)
+- `zooms`: `[{"at_segment": N, "at_word": k, "seconds": 2–3, "scale": 1.15–1.25}]`. Acercan la cara para marcar una frase fuerte: una
+  cada ~4–6 s, al comienzo de una frase con una afirmación o cifra, alternando con planos normales. Máximo 8, sin solaparse.
+- `emphasis`: 1–3 palabras clave que se pintan con marcador amarillo en los subtítulos («gratis», «tutorial»). `names`: nombres propios
+  y de marcas en cursiva serif («Claude», «AutoCAD»). Solo palabras que se dicen en el video.
+- `captions`: déjalo vacío (cada estilo trae el suyo). Usa `"karaoke"` o `"clean"` solo si quieres forzar el otro formato.
+
+### 4d. Cierre (`cta`)
+Si el video lleva una invitación (ver tutorial, enlace, perfil), ciérralo con un `cta` en los últimos ~4 s: `title` («Tutorial completo»),
+`text` («enlace en mi perfil») y, si hay, `file` con una miniatura. **Una sola invitación** y alineada con lo que el video entregó. No
+inventes duración ni enlaces.
+
+## 5. Lo que NO decides tú (lo hace el programa)
 Limpieza de ruido y viento, volumen (−14 LUFS), velocidad (se acelera hasta ~185 palabras por minuto, máx. 1,25×),
 recorte de silencios, encuadre vertical y subtítulos. Cuenta con que el video final dura el material elegido
 dividido por la velocidad: con 70 s de material salen unos 55 s.

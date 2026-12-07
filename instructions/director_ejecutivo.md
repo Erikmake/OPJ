@@ -18,7 +18,11 @@ Tu trabajo es leer la transcripción completa de una grabación espontánea y de
    la elegida y por qué le ganó a las otras.
    Si la persona subió audios aparte (lista «Materiales subidos»), puedes usarlos de gancho (`audios` con `at_segment: null`)
    o para tramos sin cara; mientras suenan, la cara no sale (tarjeta o imagen a pantalla completa).
-6. **Qué se muestra en pantalla:** el gancho escrito (`hook_overlay`, dice lo mismo que el hablado) y los gráficos (ver
+6. **Estilo del video (`style`):** lo eliges tú según el contenido (manual de ganchos y gráficos, sección 4): `hablado` (cara completa,
+   sin material), `dinamico` (cara completa con ritmo: subtítulos limpios y primeros planos) o `demo` (escenario con capturas y
+   la cara en un marco, cuando lo dicho se puede mostrar). Si eliges `demo`, consigue las capturas **antes** de escribir el plan
+   (comando `capture`, solo páginas públicas) y míralas. Deja en `reasoning` el estilo y por qué. No hay un estilo mejor que otro.
+7. **Qué se muestra en pantalla:** el gancho escrito (`hook_overlay`, dice lo mismo que el hablado) y los gráficos (ver
    el manual de ganchos y gráficos). Un video sin gancho ni apoyo visual se considera incompleto.
 
 Reglas:

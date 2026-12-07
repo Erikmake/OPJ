@@ -9,7 +9,7 @@ export type FullCard = {kicker?: string; text?: string; highlight?: string; star
 
 // Un gráfico: llega ya con su ventana de tiempo (start/end) calculada por el programa (overlays.build_overlay_scene)
 export type Item = {
-  type: 'stat' | 'bars' | 'list' | 'label' | 'counter' | 'compare' | 'image';
+  type: 'stat' | 'bars' | 'list' | 'label' | 'counter' | 'compare' | 'image' | 'cta';
   start: number;
   end: number;
   top?: number;
@@ -26,7 +26,15 @@ export type Item = {
   left?: {value: string; label?: string};
   right?: {value: string; label?: string};
   mode?: 'card' | 'fullscreen';
+  src?: string; // imagen como data URL (estilo demo y miniatura del cierre)
+  iw?: number; // ancho y alto reales de la imagen
+  ih?: number;
+  callout?: number[]; // [x, y, ancho, alto] entre 0 y 1: recuadro amarillo sobre la imagen
+  meta?: string; // cta: dato corto (p. ej. «14:22»)
 };
+
+export type Rect = {x: number; y: number; w: number; h: number};
+export type Layout = {demo: boolean; stage: Rect; face: Rect & {radius: number}; bg: string};
 
 export type OverlayProps = {
   total: number;
@@ -34,7 +42,9 @@ export type OverlayProps = {
   hook: Hook | null;
   items: Item[];
   cards: FullCard[];
-  captions: {enabled: boolean; bottom?: number; uppercase?: boolean; perChunk?: number};
+  captions: {enabled: boolean; bottom?: number; uppercase?: boolean; perChunk?: number; mode?: 'karaoke' | 'clean';
+    color?: string; emphasis?: string[]; names?: string[]};
+  layout?: Layout | null; // estilo demo: escenario arriba y cara en marco abajo
   zoneY?: number; // arriba de la franja de gráficos
   imageCardH?: number; // alto del marco de imagen (modo card)
 };

@@ -174,3 +174,38 @@ export const Compare: React.FC<{it: Item; top: number; seconds: number}> = ({it,
     </div>
   );
 };
+
+/** Cierre: tarjeta con miniatura, botón de play, título y una etiqueta con marcador («enlace en mi perfil»). */
+export const Cta: React.FC<{it: Item; top: number; seconds: number}> = ({it, top, seconds}) => {
+  const f = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const end = Math.round(seconds * fps);
+  const enter = spring({frame: f, fps, config: {damping: 15, stiffness: 150, mass: 0.8}});
+  const pill = spring({frame: f - 12, fps, config: {damping: 12, stiffness: 200, mass: 0.6}});
+  const out = interpolate(f, [end - 8, end], [1, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
+  return (
+    <div style={{position: 'absolute', top, left: 120, right: 120, opacity: out, display: 'flex', flexDirection: 'column', alignItems: 'center',
+      transform: `translateY(${(1 - enter) * -50}px) scale(${0.88 + 0.12 * enter})`}}>
+      <div style={{width: '100%', borderRadius: 40, overflow: 'hidden', background: '#fff', border: `6px solid ${YELLOW}`,
+        boxShadow: '0 26px 60px rgba(0,0,0,.35)', position: 'relative'}}>
+        <div style={{height: 330, background: it.src ? `center / cover url(${it.src})` : 'linear-gradient(135deg, #1c2038, #0b0c18)', position: 'relative'}}>
+          <div style={{position: 'absolute', left: '50%', top: '50%', width: 120, height: 120, marginLeft: -60, marginTop: -60, borderRadius: 60,
+            background: YELLOW, boxShadow: '0 10px 30px rgba(0,0,0,.45)', display: 'flex', alignItems: 'center', justifyContent: 'center'}}>
+            <div style={{marginLeft: 10, width: 0, height: 0, borderTop: '26px solid transparent', borderBottom: '26px solid transparent',
+              borderLeft: `42px solid ${INK}`}} />
+          </div>
+        </div>
+        {(it.title || it.meta) ? (
+          <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '20px 30px', background: '#fff'}}>
+            <div style={{fontFamily: FONT, fontWeight: 800, fontSize: 44, color: INK}}>{it.title}</div>
+            {it.meta ? <div style={{fontFamily: FONT, fontWeight: 800, fontSize: 36, color: INK, background: '#E9E4D8', borderRadius: 12, padding: '4px 16px'}}>{it.meta}</div> : null}
+          </div>
+        ) : null}
+      </div>
+      {it.text ? (
+        <div style={{marginTop: 30, fontFamily: FONT, fontWeight: 900, fontSize: 64, color: INK, background: YELLOW, borderRadius: 18, padding: '4px 34px 10px',
+          transform: `scale(${pill}) rotate(-1.5deg)`, boxShadow: '0 12px 30px rgba(0,0,0,.3)'}}>{it.text}</div>
+      ) : null}
+    </div>
+  );
+};

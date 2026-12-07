@@ -38,6 +38,21 @@ archivo por frase (nombre sugerido: `gancho.m4a`, `parte1.m4a`…), el texto exa
 se verá (imagen o tarjeta). El gancho: afirmación completa de 1–6 s (ideal ~2–3 s), sin «ya que», «entonces», saludos ni dudas.
 Solo cifras y hechos que la persona confirmó; no inventes datos. Pídele grabar en un lugar cerrado, una frase por audio, sin correcciones.
 
+## 2c. Capturas de pantalla (estilo `demo`)
+Si el video habla de algo que se puede **mostrar** (una herramienta, un sitio, una plataforma, un mapa, un documento), el estilo `demo`
+pone un escenario con capturas arriba y la cara en un marco abajo. **Las capturas las consigues tú**, no se las pides a la persona
+salvo que no puedas:
+```bash
+python -m app.cli capture <url pública> --out trabajo/<nombre>/materiales/<nombre>.png [--selector "css"] [--full] [--scroll 600]
+```
+- Solo páginas públicas: sin iniciar sesión, sin contraseñas ni cookies. Si dice `SIN_ACCESO`, el entorno no llega a ese sitio: no busques
+  rodeos; dile a la persona qué sitio hay que permitir (o que te mande la captura) y mientras tanto usa otro estilo.
+- **Mira cada captura** (herramienta de lectura de imágenes) antes de usarla: ¿se ve lo que quieres?, ¿trae datos personales de terceros?
+  Con la imagen a la vista decides el `callout` (recuadro amarillo) de cada una.
+- Nada inventado: solo capturas reales o archivos que subió la persona. Cita la fuente en `text` si es de un tercero.
+- Haz las capturas **después** de transcribir (sabrás qué mostrar) y **antes** de escribir el plan; pasa la carpeta con `--material`
+  en `process` (si la creaste después de `transcribe`, vuelve a ejecutar `transcribe` con `--material` para que quede listada).
+
 ## 3. Transcribir
 ```bash
 python -m app.cli transcribe trabajo/<nombre>/original.mp4 --out trabajo/<nombre> \
@@ -69,9 +84,13 @@ Genera `transcripcion.json` y `para_el_agente.md`. Avísale al usuario cuánto t
   (`file`, `mode`: `fullscreen` tapa la cara y sigue su audio, `card` marco arriba con la cara visible; `motion`; `text`).
   No siempre habrá imágenes ni audios: usa solo lo que exista. Además puedes usar las animaciones del programa: `counter`
   (cifra que sube), `compare` (A contra B), `stat`, `bars`, `list`, `label`. Alterna tipos; no repitas el mismo.
+- **Estilo (`style`), lo eliges tú según el contenido** (manual de ganchos y gráficos, sección 4): `hablado` (cara completa, el de siempre),
+  `dinamico` (cara completa con subtítulos limpios, `zooms` y gráficos más seguidos) o `demo` (escenario con capturas + cara en un marco;
+  paso 2c). Si no hay material para `demo`, usa `dinamico`. Anota estilo y motivo en `reasoning`. `at_word` hace que un gráfico entre en
+  la palabra exacta que se dice; `cta` cierra con «tutorial / enlace en mi perfil» si el video lleva una invitación.
 - **Gancho en pantalla y gráficos son obligatorios** (manual de ganchos y gráficos, dentro de `para_el_agente.md`):
-  `hook_overlay` (~7 palabras que dicen lo mismo que el gancho hablado) y 3–6 `overlays` (`stat`, `bars`, `list`, `label`)
-  con `at_segment` dentro de los tramos. Solo cifras que la persona dijo; si la transcripción de una cifra es
+  `hook_overlay` (~7 palabras que dicen lo mismo que el gancho hablado) y 3–6 `overlays` (`stat`, `bars`, `list`, `label`, `counter`, `compare`, `image`, `cta`)
+  con `at_segment` dentro de los tramos (en `demo` uno cada ~2–4 s, atado a la palabra con `at_word`). Solo cifras que la persona dijo; si la transcripción de una cifra es
   dudosa, no la muestres y avísale al usuario.
 - Escribe `trabajo/<nombre>/plan.json` con el formato del ejemplo (solo JSON válido). Si nada vale la pena,
   `editorial_decision: "discard"` y `clips: []`, y explícale al usuario por qué.

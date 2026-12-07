@@ -31,6 +31,14 @@ from app.services.transcription import Segment, get_transcriber
 from app.services.video_editor import render_clip
 from app.services.visual_quality import inspect_video
 
+def _word_time(segments, seg: int, word: int) -> float:
+    """Segundos del original en que empieza la palabra `word` del segmento `seg` (0 = el inicio del segmento)."""
+    s = segments[seg]
+    if 0 < word < len(s.words):
+        return s.words[word].start
+    return s.start
+
+
 log = logging.getLogger(__name__)
 
 
@@ -171,7 +179,7 @@ def process_recording(db: Session, payload: dict) -> None:
             clip = Clip(recording_id=rec.id, transcript_id=transcript.id, brief_id=brief.id, start_time=cut.start,
                         end_time=cut.end, selected_text=cut.text, hook=p.hook, topic=p.topic, hook_type=p.hook_type,
                         narrative_structure=p.narrative_structure, director=plan.director,
-                        editing_style="subtitulos_resaltados", status="rendering")
+                        editing_style=p.style, status="rendering")
             db.add(clip)
             db.flush()
             for platform, copy in p.copy.items():
@@ -187,11 +195,14 @@ def process_recording(db: Session, payload: dict) -> None:
                                              library.images.get((i["card"] or {}).get("image", "")))
                                  for i in cut.inserts],
                         opener=cut.opener, opener_segments=[segments[cut.opener_segment]] if cut.opener_segment is not None else None,
-                        overlays=[{**o, "at": segments[o["at_segment"]].start,
+                        overlays=[{**o, "at": _word_time(segments, o["at_segment"], o.get("at_word", 0)),
                                    **({"path": str(library.images[o["file"]])}
-                                      if o.get("type") == "image" and library and o.get("file") in library.images else {})}
+                                      if o.get("type") in ("image", "cta") and library and o.get("file") in library.images else {})}
                                   for o in p.overlays
-                                  if 0 <= o.get("at_segment", -1) < len(segments)])
+                                  if 0 <= o.get("at_segment", -1) < len(segments)],
+                        style=p.style, captions_mode=p.captions or None, emphasis=p.emphasis, names=p.names,
+                        zooms=[{**z, "at": _word_time(segments, z["at_segment"], z.get("at_word", 0))}
+                               for z in p.zooms if 0 <= z.get("at_segment", -1) < len(segments)])
                     cost_tracker.compute_seconds(db, "render", result.cpu_seconds, recording_id=rec.id, clip_id=clip.id)
                 with _Stage(db, "quality_control", rec.id, clip.id):
                     report = inspect_video(result.output)
@@ -213,6 +224,8 @@ def process_recording(db: Session, payload: dict) -> None:
                                                    segments[cut.opener_segment], int(p.hook_clip.get("drop_start_words", 0)),
                                                    int(p.hook_clip.get("drop_end_words", 0))))}
                     report["overlays"] = [o.get("type") for o in p.overlays]
+                    report["style"] = p.style
+                    report["zooms"] = len(p.zooms)
                 clip.duration = result.duration
                 clip.qc_report = report
                 clip.storage_key = f"clips/{clip.id}.mp4"

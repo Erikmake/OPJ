@@ -68,6 +68,14 @@ style:
   engine: remotion
   captions_bottom: 430     # px desde abajo hasta los subtítulos de Remotion
   captions_uppercase: true
+  # Estilos de video que elige el director (plan: `style`): hablado | dinamico | demo. Ver manual de ganchos, sección «Estilos».
+  clean_captions_chunk: 2  # subtítulos limpios (dinamico y demo): palabras por bloque
+  demo:                    # estilo demo: escenario (capturas, gráficos) arriba y la cara en un marco abajo
+    background: "#EFE9DD"
+    stage: {x: 60, y: 170, w: 960, h: 930}
+    face: {x: 60, y: 1250, w: 960, h: 540, radius: 44}
+    captions_bottom: 690   # los subtítulos van entre el escenario y la cara
+    captions_color: "#17151F"
 
 captions:
   enabled: true

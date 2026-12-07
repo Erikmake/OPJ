@@ -19,5 +19,7 @@
 9. **Audio (automático):** se reduce el viento y el ruido ambiente, se emparejan los volúmenes y la voz queda en
    −14 LUFS en cualquier grabación. Música (si hay) siempre por debajo de la voz y con licencia.
 10. **Formato:** vertical 1080×1920, 30 fps, H.264 + AAC, sin marcas de agua.
-11. **Subtítulos:** grandes, contorno oscuro, 2–4 palabras por bloque, palabra actual resaltada.
-12. **Encuadre:** rostro centrado; si se graba en vertical no se recorta.
+11. **Subtítulos:** según el estilo. `hablado`: grandes, contorno oscuro, 2–4 palabras por bloque, palabra actual resaltada. `dinamico` y
+    `demo`: limpios, minúsculas, 1–2 palabras, palabra clave con marcador y nombres propios en cursiva.
+12. **Encuadre:** rostro centrado; si se graba en vertical no se recorta. En `demo` la cara va en un marco abajo y el escenario arriba.
+13. **Estilo:** el director elige `hablado`, `dinamico` o `demo` según el contenido (manual de ganchos y gráficos, sección 4).

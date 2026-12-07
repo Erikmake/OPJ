@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -166,6 +167,28 @@ def cmd_process(files: list[str], transcript: str | None = None, plan: str | Non
     return 0
 
 
+def cmd_capture(url: str, out: str, extra: list[str]) -> int:
+    """Captura de una página pública para usarla como material del estilo demo (ver scripts/capture.mjs)."""
+    import subprocess
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parents[2] / "scripts" / "capture.mjs"
+    env = {**os.environ}
+    for g in ("/usr/local/lib/node_modules_global", "/opt/node-tools/node_modules"):
+        if Path(g).exists():
+            env["NODE_PATH"] = f"{env.get('NODE_PATH', '')}:{g}".strip(":")
+    try:
+        proc = subprocess.run(["node", str(script), url, out, *extra], capture_output=True, text=True, timeout=180, env=env)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"No se pudo capturar: {exc}", file=sys.stderr)
+        return 1
+    if proc.returncode != 0:
+        print((proc.stderr or proc.stdout).strip(), file=sys.stderr)
+        return proc.returncode
+    print(proc.stdout.strip())
+    return 0
+
+
 def cmd_doctor() -> int:
     """Revisa que la máquina pueda editar: FFmpeg y sus filtros, modelo de ruido, fuentes y librerías."""
     import importlib.util
@@ -197,6 +220,12 @@ def cmd_doctor() -> int:
     add("códec libvpx-vp9 (capa transparente)", audio_enhance.ffmpeg_has_filter("overlay")
         and "libvpx-vp9" in subprocess.run(["ffmpeg", "-hide_banner", "-decoders"], capture_output=True, text=True).stdout,
         False, "FFmpeg sin libvpx-vp9: Remotion no se puede pegar y se usan los gráficos ASS")
+    node_has_playwright = bool(shutil.which("node")) and subprocess.run(
+        ["node", "-e", "require('playwright')"], capture_output=True,
+        env={**os.environ, "NODE_PATH": f"{os.environ.get('NODE_PATH', '')}:/usr/local/lib/node_modules_global:/opt/node-tools/node_modules"},
+    ).returncode == 0
+    add("Playwright (capturas de páginas para el estilo demo)", node_has_playwright, False,
+        "opcional: `npm i -g playwright`; sin él no se pueden sacar capturas con `capture` (sí usar imágenes subidas)")
     width = max(len(r[0]) for r in rows)
     failed_critical = False
     for name, ok, critical, detail in rows:
@@ -240,6 +269,17 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("seed-demo")
     sub.add_parser("gen-key")
     sub.add_parser("doctor")
+    cp = sub.add_parser("capture", help="captura de una página pública (material para el estilo demo)")
+    cp.add_argument("url")
+    cp.add_argument("--out", required=True, help="archivo .png de salida (p. ej. trabajo/<nombre>/materiales/pagina.png)")
+    cp.add_argument("--width", type=int, default=1280)
+    cp.add_argument("--height", type=int, default=900)
+    cp.add_argument("--scale", type=int, default=2, help="densidad de píxeles (2 = nítida)")
+    cp.add_argument("--full", action="store_true", help="toda la página, no solo lo visible")
+    cp.add_argument("--selector", help="captura solo este elemento (selector CSS)")
+    cp.add_argument("--wait", type=int, default=1500, help="milisegundos de espera antes de capturar")
+    cp.add_argument("--scroll", type=int, default=0, help="píxeles que baja la página antes de capturar")
+    cp.add_argument("--dark", action="store_true", help="pide la versión oscura de la página")
     args = ap.parse_args(argv)
 
     if args.cmd == "worker":
@@ -265,6 +305,13 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_seed_demo()
     elif args.cmd == "doctor":
         return cmd_doctor()
+    elif args.cmd == "capture":
+        extra = ["--width", str(args.width), "--height", str(args.height), "--scale", str(args.scale),
+                 "--wait", str(args.wait), "--scroll", str(args.scroll)]
+        extra += ["--full"] if args.full else []
+        extra += ["--dark"] if args.dark else []
+        extra += ["--selector", args.selector] if args.selector else []
+        return cmd_capture(args.url, args.out, extra)
     elif args.cmd == "gen-key":
         from cryptography.fernet import Fernet
 
