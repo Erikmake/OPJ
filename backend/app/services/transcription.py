@@ -165,12 +165,16 @@ def set_transcriber(transcriber: Transcriber | None) -> None:
     _transcriber = transcriber
 
 
+def make_transcriber() -> Transcriber:
+    """Crea el transcriptor configurado, sin tocar el proveedor global (p. ej. para audios aparte)."""
+    s = get_settings()
+    if s.transcription_provider == "faster_whisper":
+        return FasterWhisperTranscriber(s.whisper_model, s.whisper_device, s.whisper_compute_type)
+    return FakeTranscriber()
+
+
 def get_transcriber() -> Transcriber:
     global _transcriber
     if _transcriber is None:
-        s = get_settings()
-        if s.transcription_provider == "faster_whisper":
-            _transcriber = FasterWhisperTranscriber(s.whisper_model, s.whisper_device, s.whisper_compute_type)
-        else:
-            _transcriber = FakeTranscriber()
+        _transcriber = make_transcriber()
     return _transcriber

@@ -8,6 +8,7 @@
   python -m app.cli transcribe video.mp4 --out trabajo/video        # transcripción + instrucciones para el agente
   python -m app.cli process video.mp4 --transcript trabajo/video/transcripcion.json \
       --plan trabajo/video/plan.json --export salida/video           # corta, edita y deja los clips y textos
+  python -m app.cli doctor            # revisa que la máquina pueda editar (FFmpeg, filtros, modelos)
   python -m app.cli cleanup [--dry-run]
   python -m app.cli learn
   python -m app.cli seed-demo         # crea cuentas simuladas de TikTok e Instagram
@@ -17,6 +18,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -26,13 +30,14 @@ from sqlalchemy import func, select
 from app.database.models import Account, Clip, CostEvent, ProcessingRun, Recording, Script
 from app.database.session import get_sessionmaker
 from app.services import editorial, media, queue, transcription
+from app.services.material import load_library, set_library
 from app.services.learning import recommendations, run_learning
 from app.services.retention import cleanup
 from app.services.storage import get_storage
 from app.workers.runner import HANDLERS, run_forever, tick
 
 
-def cmd_transcribe(video: str, out: str) -> int:
+def cmd_transcribe(video: str, out: str, material: str | None = None) -> int:
     src, outdir = Path(video), Path(out)
     if not src.exists():
         print(f"No existe: {video}", file=sys.stderr)
@@ -43,6 +48,7 @@ def cmd_transcribe(video: str, out: str) -> int:
     result = transcription.get_transcriber().transcribe(src, info.duration)
     secs = time.monotonic() - t0
     transcription.save_transcript(result, outdir / "transcripcion.json")
+    lib = load_library(material) if material else None  # transcribe los audios aparte y los deja en caché
     plan_path = outdir / "plan.json"
     brief = (
         "# Encargo para el agente editorial\n\n"
@@ -52,6 +58,7 @@ def cmd_transcribe(video: str, out: str) -> int:
         + json.dumps(editorial.plan_template(), ensure_ascii=False, indent=2)
         + "\n```\n\n---\n\n" + editorial.system_prompt()
         + "\n\n---\n\n# Grabación\n" + editorial.format_segments(result.segments, info.duration) + "\n"
+        + (("\n---\n\n" + lib.brief()) if lib and lib.brief() else "")
     )
     (outdir / "para_el_agente.md").write_text(brief, encoding="utf-8")
     print(json.dumps({"video": src.name, "duration_min": round(info.duration / 60, 2),
@@ -75,7 +82,20 @@ def _export(db, rid, outdir: Path) -> list[str]:
         files.append(str(target))
         qc = c.qc_report or {}
         lines.append(f"## Clip {n} · {c.duration or 0:.0f} s · {'QC ok' if qc.get('passed') else 'QC con problemas'}")
-        lines.append(f"Original {c.start_time:.1f}–{c.end_time:.1f} s · gancho: «{c.hook}»\n")
+        spans = qc.get("ranges") or [[c.start_time, c.end_time]]
+        where = " + ".join(f"{a:.1f}–{b:.1f}" for a, b in spans)
+        extra = f" · velocidad {qc['speed']}×" if qc.get("speed") else ""
+        lines.append(f"Original {where} s{extra} · gancho hablado: «{c.hook}»")
+        for a in qc.get("audios") or []:
+            pos = "abre el video" if a["antes_del_tramo"] is None else f"antes del tramo {a['antes_del_tramo'] + 1}"
+            lines.append(f"Audio aparte `{a['file']}` ({a['seconds']} s, {pos}): «{a['text']}»")
+        hc = qc.get("hook_clip")
+        if hc:
+            lines.append(f"Gancho hablado ({hc['seconds']} s, sacado de {hc['from']} s del original): «{hc['text']}»")
+        hook_text = (qc.get("hook_overlay") or {}).get("text")
+        if hook_text:
+            lines.append(f"Gancho en pantalla (2 s): «{hook_text}»")
+        lines.append("")
         for sc in db.scalars(select(Script).where(Script.clip_id == c.id).order_by(Script.platform)):
             lines.append(f"### {sc.platform}\n**{sc.title}**\n\n{sc.description}\n\n{' '.join(sc.hashtags or [])}\n")
     (outdir / "textos.md").write_text("\n".join(lines), encoding="utf-8")
@@ -84,14 +104,17 @@ def _export(db, rid, outdir: Path) -> list[str]:
 
 
 def cmd_process(files: list[str], transcript: str | None = None, plan: str | None = None,
-                export: str | None = None) -> int:
+                export: str | None = None, material: str | None = None) -> int:
     if (transcript or plan or export) and len(files) != 1:
         print("--transcript, --plan y --export se usan con un solo video", file=sys.stderr)
         return 1
+    # los audios aparte se transcriben antes de fijar la transcripción guardada del video
+    library = load_library(material) if material else None
+    set_library(library)
     if transcript:
         transcription.set_transcriber(transcription.SavedTranscriber(transcript))
     if plan:
-        provider = editorial.PlanFileEditorial(plan)
+        provider = editorial.PlanFileEditorial(plan, library)
         segs = transcription.get_transcriber().transcribe(Path(files[0]), 0).segments
         try:  # se valida antes de encolar: un plan mal escrito no debe entrar en reintentos
             provider.plan(segs, 0)
@@ -144,6 +167,75 @@ def cmd_process(files: list[str], transcript: str | None = None, plan: str | Non
     return 0
 
 
+def cmd_capture(url: str, out: str, extra: list[str]) -> int:
+    """Captura de una página pública para usarla como material del estilo demo (ver scripts/capture.mjs)."""
+    import subprocess
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parents[2] / "scripts" / "capture.mjs"
+    env = {**os.environ}
+    for g in ("/usr/local/lib/node_modules_global", "/opt/node-tools/node_modules"):
+        if Path(g).exists():
+            env["NODE_PATH"] = f"{env.get('NODE_PATH', '')}:{g}".strip(":")
+    try:
+        proc = subprocess.run(["node", str(script), url, out, *extra], capture_output=True, text=True, timeout=180, env=env)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"No se pudo capturar: {exc}", file=sys.stderr)
+        return 1
+    if proc.returncode != 0:
+        print((proc.stderr or proc.stdout).strip(), file=sys.stderr)
+        return proc.returncode
+    print(proc.stdout.strip())
+    return 0
+
+
+def cmd_doctor() -> int:
+    """Revisa que la máquina pueda editar: FFmpeg y sus filtros, modelo de ruido, fuentes y librerías."""
+    import importlib.util
+
+    from app.config import video_config
+    from app.services import audio_enhance
+
+    cfg = video_config()
+    rows: list[tuple[str, bool, bool, str]] = []  # (nombre, ok, crítico, detalle)
+
+    def add(name: str, ok: bool, critical: bool, detail: str = "") -> None:
+        rows.append((name, ok, critical, detail))
+
+    add("ffmpeg y ffprobe", shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None, True,
+        "instalar con apt-get install ffmpeg")
+    for flt in ("ass", "loudnorm", "dynaudnorm", "atempo", "alimiter", "afftdn", "highpass", "equalizer", "silencedetect"):
+        add(f"filtro {flt}", audio_enhance.ffmpeg_has_filter(flt), True, "FFmpeg sin ese filtro: usa una versión completa")
+    model = audio_enhance.rnnoise_model_path(cfg)
+    add("filtro arnndn", audio_enhance.ffmpeg_has_filter("arnndn"), False, "sin él se usa solo afftdn")
+    add("modelo de ruido RNNoise", model is not None, False, "bash scripts/setup_editor.sh lo descarga; sin él la limpieza es más débil")
+    fonts = subprocess.run(["fc-list"], capture_output=True, text=True).stdout if shutil.which("fc-list") else ""
+    add("fuente DejaVu Sans (subtítulos y gráficos)", "dejavu sans" in fonts.lower(), False, "apt-get install fonts-dejavu-core")
+    for mod, why in (("faster_whisper", "transcripción local"), ("cv2", "encuadre por rostro"), ("numpy", "cálculos")):
+        add(f"librería {mod}", importlib.util.find_spec(mod) is not None, mod == "faster_whisper", why)
+    from app.services import remotion_layer
+
+    add("Node + Remotion (gráficos animados)", remotion_layer.available(), False,
+        "bash scripts/setup_editor.sh lo instala; sin él se usan los gráficos ASS, más simples")
+    add("códec libvpx-vp9 (capa transparente)", audio_enhance.ffmpeg_has_filter("overlay")
+        and "libvpx-vp9" in subprocess.run(["ffmpeg", "-hide_banner", "-decoders"], capture_output=True, text=True).stdout,
+        False, "FFmpeg sin libvpx-vp9: Remotion no se puede pegar y se usan los gráficos ASS")
+    node_has_playwright = bool(shutil.which("node")) and subprocess.run(
+        ["node", "-e", "require('playwright')"], capture_output=True,
+        env={**os.environ, "NODE_PATH": f"{os.environ.get('NODE_PATH', '')}:/usr/local/lib/node_modules_global:/opt/node-tools/node_modules"},
+    ).returncode == 0
+    add("Playwright (capturas de páginas para el estilo demo)", node_has_playwright, False,
+        "opcional: `npm i -g playwright`; sin él no se pueden sacar capturas con `capture` (sí usar imágenes subidas)")
+    width = max(len(r[0]) for r in rows)
+    failed_critical = False
+    for name, ok, critical, detail in rows:
+        mark = "✓" if ok else ("✗" if critical else "!")
+        failed_critical |= (not ok and critical)
+        print(f"{mark} {name.ljust(width)}" + ("" if ok else f"  — {detail}"))
+    print("Todo listo para editar." if not failed_critical else "Falta algo crítico: revisa las líneas con ✗.")
+    return 1 if failed_critical else 0
+
+
 def cmd_seed_demo() -> int:
     with get_sessionmaker()() as db:
         for platform, name in (("tiktok", "demo_tiktok"), ("instagram", "demo_instagram")):
@@ -166,14 +258,28 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--transcript", help="transcripcion.json de `transcribe` (no vuelve a transcribir)")
     p.add_argument("--plan", help="plan.json escrito por el agente (proveedor editorial `agente`)")
     p.add_argument("--export", help="carpeta donde dejar clip-N.mp4 y textos.md")
+    p.add_argument("--material", help="carpeta con audios grabados aparte e imágenes que el plan puede usar")
     t = sub.add_parser("transcribe")
     t.add_argument("video")
     t.add_argument("--out", required=True)
+    t.add_argument("--material", help="carpeta con audios grabados aparte e imágenes (se transcriben y se listan para el agente)")
     c = sub.add_parser("cleanup")
     c.add_argument("--dry-run", action="store_true")
     sub.add_parser("learn")
     sub.add_parser("seed-demo")
     sub.add_parser("gen-key")
+    sub.add_parser("doctor")
+    cp = sub.add_parser("capture", help="captura de una página pública (material para el estilo demo)")
+    cp.add_argument("url")
+    cp.add_argument("--out", required=True, help="archivo .png de salida (p. ej. trabajo/<nombre>/materiales/pagina.png)")
+    cp.add_argument("--width", type=int, default=1280)
+    cp.add_argument("--height", type=int, default=900)
+    cp.add_argument("--scale", type=int, default=2, help="densidad de píxeles (2 = nítida)")
+    cp.add_argument("--full", action="store_true", help="toda la página, no solo lo visible")
+    cp.add_argument("--selector", help="captura solo este elemento (selector CSS)")
+    cp.add_argument("--wait", type=int, default=1500, help="milisegundos de espera antes de capturar")
+    cp.add_argument("--scroll", type=int, default=0, help="píxeles que baja la página antes de capturar")
+    cp.add_argument("--dark", action="store_true", help="pide la versión oscura de la página")
     args = ap.parse_args(argv)
 
     if args.cmd == "worker":
@@ -183,9 +289,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         run_forever()
     elif args.cmd == "process":
-        return cmd_process(args.files, args.transcript, args.plan, args.export)
+        return cmd_process(args.files, args.transcript, args.plan, args.export, args.material)
     elif args.cmd == "transcribe":
-        return cmd_transcribe(args.video, args.out)
+        return cmd_transcribe(args.video, args.out, args.material)
     elif args.cmd == "cleanup":
         with get_sessionmaker()() as db:
             print(json.dumps(cleanup(db, dry_run=args.dry_run), indent=2))
@@ -197,6 +303,15 @@ def main(argv: list[str] | None = None) -> int:
             print("\n".join(recommendations(db)) or "Aún no hay patrones con evidencia suficiente.")
     elif args.cmd == "seed-demo":
         return cmd_seed_demo()
+    elif args.cmd == "doctor":
+        return cmd_doctor()
+    elif args.cmd == "capture":
+        extra = ["--width", str(args.width), "--height", str(args.height), "--scale", str(args.scale),
+                 "--wait", str(args.wait), "--scroll", str(args.scroll)]
+        extra += ["--full"] if args.full else []
+        extra += ["--dark"] if args.dark else []
+        extra += ["--selector", args.selector] if args.selector else []
+        return cmd_capture(args.url, args.out, extra)
     elif args.cmd == "gen-key":
         from cryptography.fernet import Fernet
 

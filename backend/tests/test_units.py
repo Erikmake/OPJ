@@ -24,7 +24,17 @@ def prop(i, j):
     return ClipProposal(i, j, "hook", "topic", "afirmacion", "lineal", "r", {"tiktok": c, "instagram": c})
 
 
-def test_clip_selector_trims_to_max_and_rejects_overlap_and_short():
+@pytest.fixture
+def multi_clip_no_speedup(monkeypatch):
+    """Modo antiguo: varios clips y sin aceleración (la duración máxima es la del video final)."""
+    from app.config import video_config
+
+    cfg = video_config()
+    monkeypatch.setitem(cfg["clips"], "max_clips_per_recording", 3)
+    monkeypatch.setitem(cfg["speed"], "enabled", False)
+
+
+def test_clip_selector_trims_to_max_and_rejects_overlap_and_short(multi_clip_no_speedup):
     segs = [seg(i * 10, i * 10 + 10) for i in range(10)]  # 100 s
     cuts = validate_proposals([prop(0, 9), prop(2, 3), prop(8, 8)], segs, 100.0)
     assert len(cuts) == 1  # (2,3) se solapa con el primero; (8,8) dura 10 s < mínimo 12
@@ -33,7 +43,7 @@ def test_clip_selector_trims_to_max_and_rejects_overlap_and_short():
     assert c.last == 5  # se quitaron segmentos del final, sin cortar frases
 
 
-def test_clip_selector_allows_multiple_independent_clips():
+def test_clip_selector_allows_multiple_independent_clips(multi_clip_no_speedup):
     segs = [seg(i * 10, i * 10 + 10) for i in range(10)]
     cuts = validate_proposals([prop(0, 2), prop(4, 6)], segs, 100.0)
     assert [(c.first, c.last) for c in cuts] == [(0, 2), (4, 6)]

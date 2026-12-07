@@ -17,42 +17,105 @@ de calidad). No uses la API de Claude ni pidas `ANTHROPIC_API_KEY`.
 - Usa un nombre corto sin espacios para `<nombre>` (p. ej. la fecha: `2026-12-06a`).
 - Los videos nunca se suben a GitHub (`*.mp4`, `trabajo/` y `salida/` están en `.gitignore`).
 
-## 2. Preparar el entorno (una vez por sesión, ~1–2 min)
+## 2. Preparar el entorno
+En sesiones de la nube un hook de inicio (`.claude/hooks/session-start.sh`) ya lo hace solo. Si no corrió, o estás en
+otro computador, ejecútalo tú (es idempotente; si todo está listo tarda ~6 s):
 ```bash
 cd "$(git rev-parse --show-toplevel)"
-pip install -q -r requirements-worker.txt
+bash scripts/setup_editor.sh          # FFmpeg, dependencias, modelo de ruido, Whisper, base local y verificación
 export PYTHONPATH=backend TRANSCRIPTION_PROVIDER=faster_whisper
-alembic upgrade head          # base local SQLite de la sesión
 ```
-Si el computador es lento o el video dura más de 10 min, `export WHISPER_MODEL=base` (más rápido, algo menos preciso).
+`python -m app.cli doctor` revisa que todo esté (marca con ✗ lo crítico). Si el computador es lento o el video dura
+más de 10 min, `export WHISPER_MODEL=base` (más rápido, algo menos preciso).
+
+## 2b. Audios grabados aparte (opcional)
+Si la persona sube **audios sueltos o imágenes** (por ejemplo el gancho o frases para tramos donde no sale su cara) y/o **imágenes**:
+cópialos a `trabajo/<nombre>/materiales/` (los archivos subidos al chat están en `/root/.claude/uploads/…`). Se transcriben
+solos con el mismo comando de abajo (`--material`) y quedan listados en `para_el_agente.md`. Usa el nombre exacto del archivo.
+
+**Libreto:** si te piden el libreto, escribe `trabajo/<nombre>/libreto.md` con las frases que debe grabar la persona: un
+archivo por frase (nombre sugerido: `gancho.m4a`, `parte1.m4a`…), el texto exacto, dónde va (gancho o antes de qué tramo) y qué
+se verá (imagen o tarjeta). El gancho: afirmación completa de 1–6 s (ideal ~2–3 s), sin «ya que», «entonces», saludos ni dudas.
+Solo cifras y hechos que la persona confirmó; no inventes datos. Pídele grabar en un lugar cerrado, una frase por audio, sin correcciones.
+
+## 2c. Capturas de pantalla (estilo `demo`)
+Si el video habla de algo que se puede **mostrar** (una herramienta, un sitio, una plataforma, un mapa, un documento), el estilo `demo`
+pone un escenario con capturas arriba y la cara en un marco abajo. **Las capturas las consigues tú**, no se las pides a la persona
+salvo que no puedas:
+```bash
+python -m app.cli capture <url pública> --out trabajo/<nombre>/materiales/<nombre>.png [--selector "css"] [--full] [--scroll 600]
+```
+- Solo páginas públicas: sin iniciar sesión, sin contraseñas ni cookies. Si dice `SIN_ACCESO`, el entorno no llega a ese sitio: no busques
+  rodeos; dile a la persona qué sitio hay que permitir (o que te mande la captura) y mientras tanto usa otro estilo.
+- **Mira cada captura** (herramienta de lectura de imágenes) antes de usarla: ¿se ve lo que quieres?, ¿trae datos personales de terceros?
+  Con la imagen a la vista decides el `callout` (recuadro amarillo) de cada una.
+- Nada inventado: solo capturas reales o archivos que subió la persona. Cita la fuente en `text` si es de un tercero.
+- Haz las capturas **después** de transcribir (sabrás qué mostrar) y **antes** de escribir el plan; pasa la carpeta con `--material`
+  en `process` (si la creaste después de `transcribe`, vuelve a ejecutar `transcribe` con `--material` para que quede listada).
 
 ## 3. Transcribir
 ```bash
-python -m app.cli transcribe trabajo/<nombre>/original.mp4 --out trabajo/<nombre>
+python -m app.cli transcribe trabajo/<nombre>/original.mp4 --out trabajo/<nombre> \
+  [--material trabajo/<nombre>/materiales]
 ```
 Genera `transcripcion.json` y `para_el_agente.md`. Avísale al usuario cuánto tardó.
 
 ## 4. Decidir (tu trabajo)
 - Lee **completo** `trabajo/<nombre>/para_el_agente.md`: contiene las instrucciones del director ejecutivo, los
   especialistas, el manual de voz, el manual de edición, el formato y la transcripción numerada.
-- Elige director y hasta 3 clips como **rangos de segmentos** `[first_segment, last_segment]` (inclusivos).
-  Suma las duraciones con los tiempos de cada segmento: 30–60 s ideal, nunca más de 60, mínimo 12. Sin solapes.
-- Cada clip debe entenderse solo: que empiece con el gancho y termine con la idea cerrada.
+- Por defecto haces **UN solo video** por grabación: eliges los mejores tramos y los **unes en el orden original**
+  con `ranges: [[a, b], [c, d], …]` (rangos de segmentos inclusivos, crecientes y sin solaparse). Solo haces varios
+  videos si el usuario lo pide (y sube `clips.max_clips_per_recording` en `config/video.yaml`).
+- Material: suma los tiempos de los tramos; el programa acelera hasta 1,25×, así que ~70 s de material dan ~55 s de
+  video. Nunca más de ~75 s de material, mínimo 12. Cada video debe entenderse solo: gancho, desarrollo y cierre.
+- **Gancho (obligatorio):** es una **afirmación completa de ~2 s** («En Chile se rematan mil propiedades al mes»), la
+  frase más fuerte de TODA la grabación, que se pone **antes** del video (`hook_clip`: segmento + palabras a quitar al
+  inicio/final). Se corta ahí y el video parte desde el principio de la idea como si nada; la frase vuelve a aparecer
+  después, explicada. **Nunca empieza** con «ya que», «entonces», «y», «pero», «o sea», saludos, relleno ni dudas:
+  recórtalo por palabra (`drop_start_words`). El programa rechaza el plan si lo incumples. Antes de escribir el plan,
+  mira la primera palabra de tu gancho y la del cuerpo. Si no hay frase suelta que sirva, el cuerpo abre con la afirmación
+  fuerte y no usas `hook_clip`. Tramos con recorte: `[primero, último, quitar_inicio, quitar_final]`.
+- **Audios aparte (`audios`):** si hay materiales, un audio con `at_segment: null` abre el video como gancho (reemplaza a
+  `hook_clip`; su tarjeta muestra el `hook_overlay` sobre la imagen `card.image` si la hay) y un audio con `at_segment: N`
+  suena justo antes del tramo de `ranges` que empieza en el segmento N, con `card.text` y/o `card.image` a pantalla completa.
+  Mientras suena un audio aparte **no sale la cara**. Hazlo cuando la cara no aporta (cifras, mapas, listas) o para repetir
+  una frase mal dicha. Usa los nombres exactos; si falta un archivo, el programa rechaza el plan.
+- **Imágenes subidas:** si la persona subió imágenes (sin audio o con él), úsalas como `overlays` de tipo `image`
+  (`file`, `mode`: `fullscreen` tapa la cara y sigue su audio, `card` marco arriba con la cara visible; `motion`; `text`).
+  No siempre habrá imágenes ni audios: usa solo lo que exista. Además puedes usar las animaciones del programa: `counter`
+  (cifra que sube), `compare` (A contra B), `stat`, `bars`, `list`, `label`. Alterna tipos; no repitas el mismo.
+- **Estilo (`style`), lo eliges tú según el contenido** (manual de ganchos y gráficos, sección 4): `hablado` (cara completa, el de siempre),
+  `dinamico` (cara completa con subtítulos limpios, `zooms` y gráficos más seguidos) o `demo` (escenario con capturas + cara en un marco;
+  paso 2c). Si no hay material para `demo`, usa `dinamico`. Anota estilo y motivo en `reasoning`. `at_word` hace que un gráfico entre en
+  la palabra exacta que se dice; `cta` cierra con «tutorial / enlace en mi perfil» si el video lleva una invitación.
+- **Gancho en pantalla y gráficos son obligatorios** (manual de ganchos y gráficos, dentro de `para_el_agente.md`):
+  `hook_overlay` (~7 palabras que dicen lo mismo que el gancho hablado) y 3–6 `overlays` (`stat`, `bars`, `list`, `label`, `counter`, `compare`, `image`, `cta`)
+  con `at_segment` dentro de los tramos (en `demo` uno cada ~2–4 s, atado a la palabra con `at_word`). Solo cifras que la persona dijo; si la transcripción de una cifra es
+  dudosa, no la muestres y avísale al usuario.
+- **Storyboard (solo estilo `demo`, o gráficos y capturas numerosos):** antes de escribir `plan.json`, escribe
+  `trabajo/<nombre>/storyboard.md` con una tabla breve (momento aproximado · frase o segmento · qué se ve · tipo de gráfico o archivo de
+  `materiales/` · foco y qué se excluye, según la sección 4e del manual) y **muéstrasela al usuario para que la apruebe o corrija**. No renderices
+  hasta que responda. Reglas: solo cifras que dijo, solo material real (nada inventado) y cada imagen atada a una palabra dicha. Si el usuario ya
+  pidió «hazlo directo» o el estilo es `hablado`/`dinamico` sin imágenes, sáltalo. El storyboard no se sube a GitHub (`trabajo/` está en `.gitignore`).
 - Escribe `trabajo/<nombre>/plan.json` con el formato del ejemplo (solo JSON válido). Si nada vale la pena,
   `editorial_decision: "discard"` y `clips: []`, y explícale al usuario por qué.
+- La voz (ruido, viento, volumen −14 LUFS) y el ritmo (~185 palabras/min) los ajusta el programa solo; no los decidas.
 
 ## 5. Cortar, editar y exportar
 ```bash
 python -m app.cli process trabajo/<nombre>/original.mp4 \
-  --transcript trabajo/<nombre>/transcripcion.json --plan trabajo/<nombre>/plan.json --export salida/<nombre>
+  --transcript trabajo/<nombre>/transcripcion.json --plan trabajo/<nombre>/plan.json --export salida/<nombre> \
+  [--material trabajo/<nombre>/materiales]
 ```
 - Si dice `Plan inválido`, corrige el JSON y repite.
-- Revisa en la salida que cada clip tenga `qc_passed: true`. Si uno falló, lee `qc_report` y dilo con claridad.
-- Para verificar el resultado tú mismo, saca un par de cuadros:
-  `ffmpeg -v error -ss 5 -i salida/<nombre>/clip-1.mp4 -frames:v 1 /tmp/cuadro.jpg` y míralo.
+- Revisa en la salida que el clip tenga `qc_passed: true`. Si falló, lee `qc_report` y dilo con claridad.
+- Verifica el resultado tú mismo con cuadros: el gancho debe verse en el segundo 1, y el audio del gancho (`hook_clip` en `textos.md`) debe ser la afirmación limpia; los gráficos, en su momento:
+  `ffmpeg -v error -ss 1 -i salida/<nombre>/clip-1.mp4 -frames:v 1 /tmp/cuadro.jpg` y míralo (repite en 6, 17, 31 s).
+  No puedes oír el audio: mídelo (`ffmpeg -i clip-1.mp4 -af ebur128 -f null -`, objetivo −14 LUFS) y pide al usuario que
+  lo escuche; el reporte indica velocidad aplicada y tipo de limpieza de ruido (`speed`, `audio.denoise`).
 
 ## 6. Entregar
-- Envía al usuario `salida/<nombre>/clip-N.mp4` y `salida/<nombre>/textos.md` (con la herramienta de enviar archivos
+- Envía al usuario `salida/<nombre>/clip-1.mp4` y `salida/<nombre>/textos.md` (con la herramienta de enviar archivos
   si existe; si no, indica las rutas).
 - Resume en pocas líneas: de qué trata, por qué elegiste cada clip (gancho y duración) y los títulos.
 - Si el usuario pidió medir consumo: informa `stage_seconds` del reporte y dile que el consumo de tokens de esta

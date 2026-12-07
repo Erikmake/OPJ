@@ -23,12 +23,21 @@ from app.database.models import (
     Transcript,
 )
 from app.services import cost_tracker, media
+from app.services.material import AudioInsert, get_library
 from app.services.clip_selector import validate_proposals
-from app.services.editorial import content_hash, get_editorial, prompt_bundle
+from app.services.editorial import content_hash, get_editorial, prompt_bundle, trimmed_words
 from app.services.storage import get_storage
 from app.services.transcription import Segment, get_transcriber
 from app.services.video_editor import render_clip
 from app.services.visual_quality import inspect_video
+
+def _word_time(segments, seg: int, word: int) -> float:
+    """Segundos del original en que empieza la palabra `word` del segmento `seg` (0 = el inicio del segmento)."""
+    s = segments[seg]
+    if 0 < word < len(s.words):
+        return s.words[word].start
+    return s.start
+
 
 log = logging.getLogger(__name__)
 
@@ -155,7 +164,8 @@ def process_recording(db: Session, payload: dict) -> None:
             )
             db.add(brief)
             db.flush()
-        cuts = validate_proposals(plan.clips, segments, probe.duration) if plan.editorial_decision == "publish" else []
+        library = get_library()
+        cuts = validate_proposals(plan.clips, segments, probe.duration, library) if plan.editorial_decision == "publish" else []
         if not cuts:
             rec.status = "no_content"
             rec.error_message = "Sin fragmentos publicables: " + (plan.reasoning or "")[:500]
@@ -169,7 +179,7 @@ def process_recording(db: Session, payload: dict) -> None:
             clip = Clip(recording_id=rec.id, transcript_id=transcript.id, brief_id=brief.id, start_time=cut.start,
                         end_time=cut.end, selected_text=cut.text, hook=p.hook, topic=p.topic, hook_type=p.hook_type,
                         narrative_structure=p.narrative_structure, director=plan.director,
-                        editing_style="subtitulos_resaltados", status="rendering")
+                        editing_style=p.style, status="rendering")
             db.add(clip)
             db.flush()
             for platform, copy in p.copy.items():
@@ -178,13 +188,44 @@ def process_recording(db: Session, payload: dict) -> None:
             db.commit()
             try:
                 with _Stage(db, "render", rec.id, clip.id) as st:
-                    result = render_clip(src, probe, cut.start, cut.end, segments[cut.first:cut.last + 1],
-                                         workdir, f"clip-{clip.id}")
+                    result = render_clip(
+                        src, probe, cut.start, cut.end, [segments[i] for i in cut.segment_indices()],
+                        workdir, f"clip-{clip.id}", spans=cut.spans, hook=p.hook_overlay,
+                        inserts=[AudioInsert(library.audios[i["file"]], i["before_range"], i["card"],
+                                             library.images.get((i["card"] or {}).get("image", "")))
+                                 for i in cut.inserts],
+                        opener=cut.opener, opener_segments=[segments[cut.opener_segment]] if cut.opener_segment is not None else None,
+                        overlays=[{**o, "at": _word_time(segments, o["at_segment"], o.get("at_word", 0)),
+                                   **({"path": str(library.images[o["file"]])}
+                                      if o.get("type") in ("image", "cta") and library and o.get("file") in library.images else {})}
+                                  for o in p.overlays
+                                  if 0 <= o.get("at_segment", -1) < len(segments)],
+                        style=p.style, captions_mode=p.captions or None, emphasis=p.emphasis, names=p.names,
+                        zooms=[{**z, "at": _word_time(segments, z["at_segment"], z.get("at_word", 0))}
+                               for z in p.zooms if 0 <= z.get("at_segment", -1) < len(segments)])
                     cost_tracker.compute_seconds(db, "render", result.cpu_seconds, recording_id=rec.id, clip_id=clip.id)
                 with _Stage(db, "quality_control", rec.id, clip.id):
                     report = inspect_video(result.output)
                     report["removed_silence_seconds"] = round(result.removed_seconds, 2)
                     report["face_found"] = result.crop.face_found
+                    report["ranges"] = [[round(a, 1), round(b, 1)] for a, b in cut.spans]
+                    report["speed"] = result.speed
+                    report["speech_wpm"] = result.wpm
+                    report["audio"] = result.loudness
+                    report["hook_overlay"] = p.hook_overlay
+                    if cut.inserts:
+                        report["audios"] = [{"file": i["file"], "antes_del_tramo": i["before_range"],
+                                             "seconds": round(library.audios[i["file"]].duration, 1),
+                                             "text": library.audios[i["file"]].text} for i in cut.inserts]
+                    if cut.opener:
+                        report["hook_clip"] = {"segment": cut.opener_segment, "seconds": round(cut.opener[1] - cut.opener[0], 1),
+                                               "from": round(cut.opener[0], 1),
+                                               "text": " ".join(w.word for w in trimmed_words(
+                                                   segments[cut.opener_segment], int(p.hook_clip.get("drop_start_words", 0)),
+                                                   int(p.hook_clip.get("drop_end_words", 0))))}
+                    report["overlays"] = [o.get("type") for o in p.overlays]
+                    report["style"] = p.style
+                    report["zooms"] = len(p.zooms)
                 clip.duration = result.duration
                 clip.qc_report = report
                 clip.storage_key = f"clips/{clip.id}.mp4"
