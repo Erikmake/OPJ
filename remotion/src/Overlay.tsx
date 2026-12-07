@@ -42,7 +42,7 @@ export const Overlay: React.FC<OverlayProps> = ({words, hook, items, cards, capt
           <Sequence key={`i${i}`} from={Math.round(it.start * FPS)} durationInFrames={Math.max(1, Math.round(seconds * FPS))} layout="none">
             {demo && layout && it.type === 'image' && it.src
               ? <StageImage it={it} stage={layout.stage} seconds={seconds} />
-              : renderItem(it, demo && layout ? layout.stage.y + 8 : (it.top ?? zoneY), seconds)}
+              : renderItem(it, it.top ?? (demo && layout ? layout.stage.y + 8 : zoneY), seconds)}
           </Sequence>
         );
       })}

@@ -538,6 +538,32 @@ def _scene_item(spec: dict, start: float, end: float, zone_y: int, demo: bool = 
     return item
 
 
+_EST_HEIGHT = {"stat": 330, "counter": 360, "label": 230, "compare": 400, "cta": 560}
+
+
+def _estimated_height(it: dict) -> int:
+    """Alto aproximado de un gráfico (px) para centrarlo en el escenario del estilo demo."""
+    if it["type"] == "list":
+        return 150 + 100 * len(it.get("items") or [])
+    if it["type"] == "bars":
+        return 150 + 84 * len(it.get("bars") or [])
+    return _EST_HEIGHT.get(it["type"], 300)
+
+
+def _stack_without_overlap(items: list[dict]) -> list[dict]:
+    """Dos gráficos no se pisan: el anterior termina cuando empieza el siguiente (si le quedan ≥ 0,7 s; si no, se descarta)."""
+    items = sorted(items, key=lambda i: i["start"])
+    out: list[dict] = []
+    for it in items:
+        if out and out[-1]["end"] > it["start"] + 0.02:
+            if it["start"] - out[-1]["start"] >= 0.7:
+                out[-1]["end"] = round(it["start"], 3)
+            else:
+                out.pop()
+        out.append(it)
+    return out
+
+
 def build_overlay_scene(hook: dict | None, timed: list[TimedOverlay], cfg: dict, total: float, hook_seconds: float,
                         cards: list[tuple[dict, float, float]] | None = None, demo: bool = False) -> dict:
     """Lo mismo que `build_overlay_layer` pero como datos (JSON) para dibujar con Remotion."""
@@ -552,6 +578,10 @@ def build_overlay_scene(hook: dict | None, timed: list[TimedOverlay], cfg: dict,
         it = _scene_item(spec, w_start, w_end, zone_y, demo)
         if it:
             scene["items"].append(it)
+    # los gráficos de Remotion comparten la misma zona: no se pisan (las imágenes que compone FFmpeg fuera de demo quedan aparte)
+    shared = [i for i in scene["items"] if demo or i["type"] != "image"]
+    apart = [i for i in scene["items"] if i not in shared]
+    scene["items"] = sorted(_stack_without_overlap(shared) + apart, key=lambda i: i["start"])
     for card, c_start, c_end in cards or []:
         if (card.get("text") or card.get("kicker") or "").strip():
             scene["cards"].append({"kicker": (card.get("kicker") or "").strip(), "text": (card.get("text") or "").strip(),

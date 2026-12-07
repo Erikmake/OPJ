@@ -39,6 +39,13 @@ def build_props(scene: dict, words: list, total: float, cfg: dict, plan=None, em
         captions.update(bottom=plan.captions_bottom, perChunk=plan.per_chunk, mode=plan.captions_mode, color=plan.captions_color,
                         emphasis=list(emphasis or []), names=list(names or []))
         layout = plan.layout
+        if layout:  # estilo demo: los gráficos se centran en el escenario
+            from app.services.overlays import _estimated_height
+
+            st = layout["stage"]
+            for it in scene.get("items", []):
+                if it["type"] != "image":
+                    it["top"] = st["y"] + max(0, (st["h"] - _estimated_height(it)) // 2)
     return {
         "total": round(total, 3),
         "words": [[round(w.start, 3), round(w.end, 3), w.word] for w in words],

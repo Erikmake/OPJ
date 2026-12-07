@@ -236,3 +236,26 @@ def test_capture_saves_a_png_of_a_local_page(tmp_path, capsys, monkeypatch):
     size = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x",
                            str(out)], capture_output=True, text=True).stdout.strip()
     assert size == "800x500"
+
+
+# ----------------------------------------------------------------------------- gráficos que no se pisan
+def test_overlays_do_not_cover_each_other():
+    sc = _scene([
+        ({"type": "label", "text": "Forma 1"}, 3.0, 8.0),    # dura más que lo que tarda en llegar el siguiente
+        ({"type": "label", "text": "Forma 2"}, 6.0, 9.0),
+        ({"type": "label", "text": "Forma 3"}, 6.3, 9.5),    # a solo 0,3 s del anterior: el anterior se descarta
+    ])
+    spans = [(i["text"], i["start"], i["end"]) for i in sc["items"]]
+    assert spans == [("Forma 1", 3.0, 6.0), ("Forma 3", 6.3, 9.5)]
+    for a, b in zip(sc["items"], sc["items"][1:]):
+        assert a["end"] <= b["start"] + 0.03
+
+
+def test_demo_panels_are_centered_in_the_stage():
+    cfg = config.video_config()
+    plan = resolve_style("demo", None, cfg)
+    scene = _scene([({"type": "label", "text": "Forma 1"}, 3.0, 6.0)], demo=True)
+    props = remotion_layer.build_props(scene, [], 10.0, cfg, plan)
+    st = plan.layout["stage"]
+    top = props["items"][0]["top"]
+    assert st["y"] < top < st["y"] + st["h"] // 2  # arriba de la mitad, pero no pegado al borde
