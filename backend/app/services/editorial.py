@@ -54,6 +54,14 @@ class ClipProposal:
     hook_clip: dict | None = None
     # Audios grabados aparte por la persona: [{file, at_segment (None = abren el video), card}]
     audios: list[dict] = field(default_factory=list)
+    # Estilo del video (lo elige el director): hablado | dinamico | demo (ver manual de ganchos, sección «Estilos»).
+    style: str = "hablado"
+    # Primeros planos de la cara: [{at_segment, at_word, seconds, scale}] (solo hablado y dinamico).
+    zooms: list[dict] = field(default_factory=list)
+    # Subtítulos del modo limpio: palabras con marcador amarillo y nombres propios en cursiva serif.
+    emphasis: list[str] = field(default_factory=list)
+    names: list[str] = field(default_factory=list)
+    captions: str = ""  # "" = según el estilo; "karaoke" (mayúsculas grandes) o "clean" (minúsculas, 1–2 palabras)
 
     def segment_ranges(self) -> list[tuple[int, int]]:
         return list(self.ranges) or [(self.first_segment, self.last_segment)]
@@ -254,8 +262,9 @@ class _SideModel(BaseModel):
 
 
 class _OverlayModel(BaseModel):
-    type: str  # stat | bars | list | label | counter | compare | image
+    type: str  # stat | bars | list | label | counter | compare | image | cta
     at_segment: int  # el gráfico aparece cuando empieza este segmento (debe estar dentro de los tramos elegidos)
+    at_word: int = 0  # palabra del segmento en la que entra (0 = al inicio del segmento); sincroniza con lo que se dice
     seconds: float = 0.0  # duración en pantalla; 0 = automática
     title: str = ""
     text: str = ""  # label
@@ -270,6 +279,15 @@ class _OverlayModel(BaseModel):
     file: str = ""  # image: archivo de la carpeta de materiales
     mode: str = "fullscreen"  # image: fullscreen (tapa la cara, sigue tu audio) | card (marco arriba, la cara se ve)
     motion: str = "zoom_in"  # image: zoom_in | zoom_out | pan | none
+    callout: list[float] = []  # image (estilo demo): [x, y, ancho, alto] entre 0 y 1; recuadro amarillo que resalta esa zona
+    meta: str = ""  # cta: dato corto bajo el título (p. ej. «14:22»); solo si la persona lo dijo
+
+
+class _ZoomModel(BaseModel):
+    at_segment: int
+    at_word: int = 0  # palabra del segmento en la que empieza el primer plano
+    seconds: float = 2.5
+    scale: float = 1.18  # 1.1–1.35
 
 
 class _HookClipModel(BaseModel):
@@ -302,6 +320,11 @@ class _ClipModel(BaseModel):
     audios: list[_AudioModel] = []
     hook_overlay: _HookModel
     overlays: list[_OverlayModel] = []
+    style: str = "hablado"  # hablado | dinamico | demo: lo elige el director según la grabación y el material
+    zooms: list[_ZoomModel] = []
+    emphasis: list[str] = []  # subtítulos limpios: palabras con marcador amarillo («gratis», «tutorial»)
+    names: list[str] = []  # subtítulos limpios: nombres propios en cursiva serif («Claude», «AutoCAD»)
+    captions: str = ""  # "" = según el estilo (hablado: karaoke; dinamico y demo: clean); o fuerza "karaoke" / "clean"
     hook: str
     topic: str
     hook_type: str
@@ -364,6 +387,12 @@ def system_prompt() -> str:
         "`counter` (cifra que sube animada: `value` numérico + `prefix`/`suffix`/`label`), `compare` (`left` y `right` con `value` y `label`) e "
         "`image` (una imagen subida: `file`, `mode` fullscreen = tapa la cara y sigue tu audio, o card = marco arriba con la cara visible; "
         "`motion` zoom_in/zoom_out/pan/none; `text` = pie de foto). Solo cifras que la persona dijo.\n"
+        "`image` también puede llevar `callout` ([x, y, ancho, alto] entre 0 y 1; solo `demo`) y `cta` es el cierre (`title`, `text`, "
+        "`file` opcional, `meta` opcional). Cada gráfico admite `at_word` (palabra del segmento en la que entra, desde 0).\n"
+        "- `style`: `hablado` (por defecto: cara completa, subtítulos grandes), `dinamico` (cara completa con subtítulos limpios, "
+        "`zooms` = primeros planos `[{\"at_segment\": N, \"at_word\": k, \"seconds\": 2.5, \"scale\": 1.18}]`, `emphasis` = palabras con marcador "
+        "y `names` = nombres propios en cursiva) o `demo` (escenario con capturas e imágenes arriba y la cara en un marco abajo; sin `zooms`). "
+        "Elige el estilo según el contenido (manual de ganchos y gráficos, sección 4) y dilo en `reasoning`.\n"
         "- `hook` es la frase literal del gancho hablado (la del `hook_clip`, ya recortada).\n"
         "- `hook_type`: pregunta | error_comun | cifra | historia | opinion | afirmacion.\n"
         "- `narrative_structure`: problema_solucion | historia | lista | opinion | explicacion.\n"
@@ -389,6 +418,8 @@ def _to_plan(p: _PlanModel, provider: str, usage: dict) -> EditorialPlan:
             overlays=[o.model_dump() for o in c.overlays], trims=trims,
             hook_clip=c.hook_clip.model_dump() if c.hook_clip else None,
             audios=[a.model_dump() for a in c.audios],
+            style=c.style, zooms=[z.model_dump() for z in c.zooms], emphasis=list(c.emphasis), names=list(c.names),
+            captions=c.captions,
         ))
     director = p.director if p.director in director_names() else "observador"
     return EditorialPlan(director, p.subject, p.central_idea, p.target_audience, p.hook,
@@ -450,7 +481,11 @@ def _check_hook_words(k: int, where: str, words: list, *, hook: bool) -> None:
             "`drop_start_words` o elige otra frase.")
 
 
-def _validate_new_overlay(k: int, o: _OverlayModel, library) -> None:
+VIDEO_STYLES = ("hablado", "dinamico", "demo")
+OVERLAY_TYPES = ("stat", "bars", "list", "label", "counter", "compare", "image", "cta")
+
+
+def _validate_new_overlay(k: int, o: _OverlayModel, library, style: str = "hablado") -> None:
     """Gráficos animados (counter, compare) e imágenes subidas por la persona (image)."""
     where = f"`{o.type}` en el segmento {o.at_segment}"
     if o.type == "counter":
@@ -472,6 +507,19 @@ def _validate_new_overlay(k: int, o: _OverlayModel, library) -> None:
             raise PlanFileError(f"Clip {k}: `mode` de la imagen debe ser `fullscreen` o `card`, no `{o.mode}`")
         if o.motion not in ("zoom_in", "zoom_out", "pan", "none"):
             raise PlanFileError(f"Clip {k}: `motion` de la imagen debe ser zoom_in, zoom_out, pan o none, no `{o.motion}`")
+        if o.callout:
+            if style != "demo":
+                raise PlanFileError(f"Clip {k}: `callout` (recuadro que resalta una zona) solo existe en el estilo `demo`")
+            if len(o.callout) != 4 or any(not (0.0 <= v <= 1.0) for v in o.callout) or o.callout[2] <= 0.02 or o.callout[3] <= 0.02 \
+                    or o.callout[0] + o.callout[2] > 1.001 or o.callout[1] + o.callout[3] > 1.001:
+                raise PlanFileError(f"Clip {k}: `callout` de {where} debe ser [x, y, ancho, alto] entre 0 y 1 y quedar dentro de la imagen")
+    elif o.type == "cta":
+        if not (o.title.strip() or o.text.strip()):
+            raise PlanFileError(f"Clip {k}: el cierre `cta` en el segmento {o.at_segment} necesita `title` o `text`")
+        if o.file:
+            if library is None or o.file not in library.images:
+                have = ", ".join(library.images) if library else "ninguna"
+                raise PlanFileError(f"Clip {k}: la imagen `{o.file}` del cierre `cta` no está en la carpeta de materiales (hay: {have})")
 
 
 def _validate_audios(k: int, c: _ClipModel, raw: list[list[int]], library) -> None:
@@ -562,19 +610,40 @@ def validate_clip_models(clips: list[_ClipModel], n_segments: int, segments: lis
                         f"Clip {k}: el gancho hablado es el mismo inicio del cuerpo y se repetiría pegado. "
                         "Saca el gancho de otra parte de la grabación (la frase más fuerte) o no uses `hook_clip`.")
         inside = {i for a, b in ranges for i in range(a, b + 1)}
+        if c.style not in VIDEO_STYLES:
+            raise PlanFileError(f"Clip {k}: `style` debe ser hablado, dinamico o demo, no `{c.style}`")
+        if c.captions not in ("", "karaoke", "clean"):
+            raise PlanFileError(f"Clip {k}: `captions` debe ser vacío, karaoke o clean, no `{c.captions}`")
+        if len(c.emphasis) > 8 or len(c.names) > 8:
+            raise PlanFileError(f"Clip {k}: `emphasis` y `names` admiten como máximo 8 palabras cada uno")
+        if c.zooms and c.style == "demo":
+            raise PlanFileError(f"Clip {k}: los primeros planos (`zooms`) no se usan en el estilo `demo` (la cara va en un marco fijo)")
+        if len(c.zooms) > 8:
+            raise PlanFileError(f"Clip {k}: demasiados primeros planos ({len(c.zooms)}); usa como máximo 8")
+        for z in c.zooms:
+            if z.at_segment not in inside:
+                raise PlanFileError(f"Clip {k}: el primer plano apunta al segmento {z.at_segment}, que no está en los tramos elegidos")
+            if not (1.1 <= z.scale <= 1.35) or not (1.0 <= z.seconds <= 5.0):
+                raise PlanFileError(f"Clip {k}: un primer plano debe durar 1–5 s (`seconds`) y tener `scale` entre 1.1 y 1.35")
+            if segments is not None and not (0 <= z.at_word < max(1, len(segments[z.at_segment].words))):
+                raise PlanFileError(f"Clip {k}: `at_word` {z.at_word} del primer plano no existe en el segmento {z.at_segment} "
+                                    f"(tiene {len(segments[z.at_segment].words)} palabras)")
         for o in c.overlays:
-            if o.type not in ("stat", "bars", "list", "label", "counter", "compare", "image"):
+            if o.type not in OVERLAY_TYPES:
                 raise PlanFileError(f"Clip {k}: tipo de gráfico desconocido `{o.type}` "
-                                    "(usa stat, bars, list, label, counter, compare o image)")
+                                    "(usa stat, bars, list, label, counter, compare, image o cta)")
             if o.at_segment not in inside:
                 raise PlanFileError(f"Clip {k}: el gráfico `{o.type}` apunta al segmento {o.at_segment}, que no está en los tramos elegidos")
+            if segments is not None and not (0 <= o.at_word < max(1, len(segments[o.at_segment].words))):
+                raise PlanFileError(f"Clip {k}: `at_word` {o.at_word} del gráfico `{o.type}` no existe en el segmento {o.at_segment} "
+                                    f"(tiene {len(segments[o.at_segment].words)} palabras; cuenta desde 0)")
             if len(o.items) > 4 or len(o.bars) > 4:
                 raise PlanFileError(f"Clip {k}: un gráfico admite como máximo 4 elementos")
             empty = ((o.type == "stat" and not o.value) or (o.type == "bars" and not o.bars)
                      or (o.type == "list" and not o.items) or (o.type == "label" and not o.text))
             if empty:
                 raise PlanFileError(f"Clip {k}: el gráfico `{o.type}` en el segmento {o.at_segment} no tiene contenido")
-            _validate_new_overlay(k, o, library)
+            _validate_new_overlay(k, o, library, c.style)
 
 
 class PlanFileEditorial:
@@ -603,7 +672,7 @@ def plan_template() -> dict:
     return {
         "director": director_names()[0], "subject": "…", "central_idea": "…", "target_audience": "…", "hook": "…",
         "editorial_decision": "publish", "reasoning": "…",
-        "clips": [{"first_segment": 3, "last_segment": 20, "ranges": [[3, 8], [14, 20]], "audios": [],
+        "clips": [{"first_segment": 3, "last_segment": 20, "ranges": [[3, 8], [14, 20]], "audios": [], "style": "hablado",
                    "hook_clip": {"segment": 17, "drop_start_words": 0, "drop_end_words": 0},
                    "hook_overlay": {"kicker": "…", "text": "…", "highlight": "…"},
                    "overlays": [

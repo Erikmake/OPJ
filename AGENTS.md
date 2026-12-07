@@ -18,6 +18,8 @@ VideoBrain: editor automático de videos cortos + publicación + aprendizaje. Ve
 - **Edición desde el chat:** si el usuario sube un video o pide editar uno, sigue
   `.claude/skills/editar-video/SKILL.md`: tú escribes el plan editorial (no uses la API de Claude ni pidas claves).
   Esto es uso interactivo del plan del usuario; lo prohibido es sacar credenciales de la sesión para automatizar.
+- **Capturas:** solo de páginas públicas con `python -m app.cli capture`, sin iniciar sesión ni usar contraseñas; si un sitio no abre
+  no se busca un rodeo (se pide permitir el host o la captura al usuario). Nunca se inventan capturas ni datos.
 - **Gancho:** todo video abre con un gancho de ~2 s (`hook_clip` + `hook_overlay`): una afirmación completa que se
   entiende sola, nunca con conectores («ya que», «entonces»), saludos ni dudas. Reglas en
   `instructions/manual_ganchos_y_graficos.md`; el programa las valida (`validate_clip_models`).
@@ -37,6 +39,8 @@ PYTHONPATH=backend uvicorn app.main:app --reload
 - `backend/app/services/` lógica: `pipeline.py` orquesta; `editorial.py` directores; `video_editor.py` FFmpeg;
   `publishing.py` aprobación e idempotencia; `learning.py` análisis; `queue.py` cola sobre PostgreSQL.
 - `backend/app/integrations/` plataformas (simulada, TikTok, Instagram).
+- `backend/app/services/styles.py` estilos de video que elige el director (`hablado`, `dinamico`, `demo`); `scripts/capture.mjs`
+  (comando `capture`) saca capturas de páginas públicas como material del estilo `demo`.
 - `.claude/skills/editar-video/` edición desde el chat (docs/EDITAR_DESDE_EL_CHAT.md).
 - `instructions/` prompts de los directores (versionados automáticamente en `prompt_versions`).
 - `config/*.yaml` parámetros sin secretos.

@@ -4,6 +4,7 @@ import {continueRender, delayRender, staticFile} from 'remotion';
 export const YELLOW = '#FFD60A';
 export const INK = '#0B0B12';
 export const FONT = 'Montserrat, Inter, DejaVu Sans, sans-serif';
+export const SERIF = "'Playfair Display', Georgia, 'DejaVu Serif', serif";
 
 export const strokeText = (px: number): React.CSSProperties => ({
   WebkitTextStroke: `${px}px ${INK}`,
@@ -27,13 +28,16 @@ export const AccentBar: React.FC = () => (
 export const useFonts = () => {
   const [handle] = React.useState(() => delayRender('fuentes'));
   React.useEffect(() => {
-    Promise.all(
-      [600, 800, 900].map((w) =>
+    Promise.all([
+      ...[600, 800, 900].map((w) =>
         new FontFace('Montserrat', `url(${staticFile(`fonts/montserrat-latin-${w}-normal.woff2`)})`, {weight: String(w)})
           .load()
           .then((f) => document.fonts.add(f)),
       ),
-    ).then(() => continueRender(handle));
+      new FontFace('Playfair Display', `url(${staticFile('fonts/playfair-display-latin-600-italic.woff2')})`, {weight: '600', style: 'italic'})
+        .load()
+        .then((f) => document.fonts.add(f)),
+    ]).then(() => continueRender(handle));
   }, [handle]);
 };
 
@@ -63,3 +67,5 @@ export const highlightIdx = (words: string[], highlight?: string): Set<number> =
   }
   return out;
 };
+
+export const normWordKey = normWord;

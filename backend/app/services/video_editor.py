@@ -17,6 +17,7 @@ from app.services.material import AudioInsert
 from app.services.framing import Crop, compute_crop
 from app.services.overlays import (IMAGE_CARD_H, IMAGE_CARD_W, TimedOverlay, build_overlay_layer,
                                    build_overlay_scene, default_seconds, overlay_window)
+from app.services.styles import resolve_style, zoom_expression, zoom_filter
 from app.services.transcription import Segment, Word
 
 log = logging.getLogger(__name__)
@@ -94,11 +95,15 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
                 segments: list[Segment], workdir: Path, name: str, *,
                 spans: list[tuple[float, float]] | None = None, hook: dict | None = None,
                 overlays: list[dict] | None = None, opener: tuple[float, float] | None = None,
-                opener_segments: list[Segment] | None = None, inserts: list[AudioInsert] | None = None) -> RenderResult:
+                opener_segments: list[Segment] | None = None, inserts: list[AudioInsert] | None = None,
+                style: str = "hablado", captions_mode: str | None = None, emphasis: list[str] | None = None,
+                names: list[str] | None = None, zooms: list[dict] | None = None) -> RenderResult:
     """Renderiza un video. `spans` son los tramos del original (segundos) que se unen en orden; sin ellos se usa
     [start, end]. `segments` deben ser solo los de esos tramos. `overlays` traen `at` (segundos del original).
     `opener` es el gancho hablado: una frase corta del original (de cualquier parte) que va antes del cuerpo.
-    `inserts` son audios grabados aparte: suenan con una tarjeta (imagen o texto) y no se ve la cara."""
+    `inserts` son audios grabados aparte: suenan con una tarjeta (imagen o texto) y no se ve la cara.
+    `style` es el estilo que eligió el director (hablado | dinamico | demo); `zooms` son primeros planos de la cara
+    (`at` en segundos del original, `seconds`, `scale`); `emphasis` y `names` marcan palabras en los subtítulos limpios."""
     cfg = video_config()
     out_cfg = cfg["output"]
     W, H, fps = int(out_cfg["width"]), int(out_cfg["height"]), int(out_cfg["fps"])
@@ -112,6 +117,12 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
     if inserts and not has_audio:
         raise ValueError("Los audios aparte necesitan un video con audio")
     sil_cfg = cfg.get("silence", {})
+
+    splan = resolve_style(style, captions_mode, cfg)
+    use_remotion = cfg.get("style", {}).get("engine", "remotion") == "remotion" and remotion_layer.available()
+    if splan.demo and not use_remotion:
+        raise remotion_layer.RemotionError("El estilo `demo` necesita Remotion (Node + `npm install` en remotion/); "
+                                           "elige otro estilo o ejecuta scripts/setup_editor.sh")
 
     # 1. Piezas del video final, en orden: audios que abren el video, gancho hablado, y el cuerpo con sus audios aparte.
     #    Cada pieza es: "face" (tu cara con tu audio), "opener" (gancho hablado) o "card" (audio aparte con tarjeta).
@@ -163,7 +174,8 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
 
     # 3. Encuadre vertical
     src_w, src_h = probe.display_size
-    crop = compute_crop(src, start, end, src_w, src_h, W, H, bool(cfg["framing"].get("face_tracking")),
+    fw, fh = (splan.layout["face"]["w"], splan.layout["face"]["h"]) if splan.demo else (W, H)
+    crop = compute_crop(src, start, end, src_w, src_h, fw, fh, bool(cfg["framing"].get("face_tracking")),
                         int(cfg["framing"].get("sample_frames", 12)))
 
     # 4. Subtítulos + gancho + gráficos + tarjetas (tiempos del video final, ya acelerado)
@@ -182,7 +194,7 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
     hook_end = 0.0 if (not hook or hook_card or not ov_cfg.get("enabled", True)) else min(hook_secs, final_total)
     image_wins = []  # imágenes subidas: se componen con FFmpeg en la misma ventana de tiempo que su pie de foto
     for o in timed:
-        if o.spec.get("type") == "image" and o.spec.get("path"):
+        if o.spec.get("type") == "image" and o.spec.get("path") and not splan.demo:
             win = overlay_window(o, hook_end, float(ov_cfg.get("gap_after_hook", 0.25)), final_total)
             if win:
                 image_wins.append((o.spec, *win))
@@ -208,13 +220,16 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
                         **{k: v for k, v in card.items() if v}}
             cards.append((card, pc["out"] / speed, (pc["out"] + pc["len"]) / speed))
         shown_hook = None if hook_card else hook
-        if cfg.get("style", {}).get("engine", "remotion") == "remotion" and remotion_layer.available():
+        if use_remotion:
             # motor nuevo: subtítulos, gancho y gráficos animados como un video transparente
             try:
-                scene = build_overlay_scene(shown_hook, timed, cfg, final_total, hook_secs, cards=cards)
-                layer_path = remotion_layer.render_layer(scene, words, final_total, workdir / f"{name}_capa.webm", cfg)
+                scene = build_overlay_scene(shown_hook, timed, cfg, final_total, hook_secs, cards=cards, demo=splan.demo)
+                layer_path = remotion_layer.render_layer(scene, words, final_total, workdir / f"{name}_capa.webm", cfg,
+                                                         plan=splan, emphasis=emphasis, names=names)
                 drawn = len(scene["items"]) + len(scene["cards"]) + (1 if scene["hook"] else 0)
             except remotion_layer.RemotionError as exc:
+                if splan.demo:
+                    raise  # el estilo demo no tiene alternativa en ASS
                 log.warning("Remotion falló, se usan los gráficos ASS: %s", exc)
                 layer_path = None
         if layer_path is None:
@@ -242,7 +257,10 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
             pc["i_idx"] = n_in
             inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{pc['len']:.3f}", "-i", str(pc["ins"].image)]
             n_in += 1
-    vfit = (f"crop={crop.w}:{crop.h}:{crop.x}:{crop.y},scale={W}:{H}:flags=lanczos,setsar=1,fps={fps},format=yuv420p")
+    vfit = (f"crop={crop.w}:{crop.h}:{crop.x}:{crop.y},scale={fw}:{fh}:flags=lanczos,setsar=1,fps={fps},format=yuv420p")
+    if splan.demo:  # la cara va en un marco sobre un fondo liso; Remotion redondea las esquinas
+        bg = splan.layout["bg"].lstrip("#")
+        vfit += f",pad={W}:{H}:{splan.layout['face']['x']}:{splan.layout['face']['y']}:color=0x{bg}"
     afit = f"aresample={int(out_cfg['audio_rate'])},aformat=sample_fmts=fltp:channel_layouts=stereo"
     parts, labels, a_parts, a_labels = [], [], [], []
     for j, pc in enumerate(pieces):
@@ -287,6 +305,17 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
     speed_v = f",setpts=PTS/{speed}" if speed != 1.0 else ""
     parts.append(f"[vc0]null{speed_v},fps={fps}[vs]")
     last = "vs"
+    zoom_spans = []  # primeros planos de la cara: (inicio, fin, escala) en segundos del video final
+    for z in zooms or []:
+        at = map_time(float(z["at"]), timeline)
+        if at is not None and not splan.demo:
+            ts = at / speed
+            zoom_spans.append((ts, min(final_total, ts + float(z.get("seconds", 2.5))), float(z.get("scale", 1.18))))
+    zoom_spans.sort()
+    zoom_spans = [z for i, z in enumerate(zoom_spans) if i == 0 or z[0] >= zoom_spans[i - 1][1]]  # sin solaparse
+    if zoom_spans:
+        parts.append(f"[{last}]{zoom_filter(zoom_expression(zoom_spans), W, H)}[vzoom]")
+        last = "vzoom"
     for k, (spec, w_start, w_end) in enumerate(image_wins):  # imágenes subidas, antes de los textos
         inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{w_end - w_start + 0.5:.3f}", "-i", str(spec["path"])]
         chain, px, py = _image_filter(n_in, f"img{k}", spec, w_start, w_end, W, H, fps, int(ov_cfg.get("zone_y", 300)))

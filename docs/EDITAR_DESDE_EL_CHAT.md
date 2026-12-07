@@ -50,6 +50,24 @@ comparación, tarjetas) los dibuja **Remotion** (`remotion/`, React + Chromium) 
 render por cada segundo de video (un video de 45 s ≈ 3 min). Licencia de Remotion: revisar https://www.remotion.dev/license
 antes de uso comercial. Vista previa de todos los gráficos: `cd remotion && node render.mjs props.json capa.webm`.
 
+## Estilos de video (los elige el director)
+No hay un estilo fijo: en el plan, `style` lo decide el agente según lo que se dice y el material que hay (manual de ganchos y
+gráficos, sección 4). Todos los estilos están listos; se usa el que el contenido pide.
+
+| `style` | Qué es | Necesita |
+|---|---|---|
+| `hablado` (por defecto) | Cara completa, subtítulos grandes en mayúsculas, gráficos arriba. | Nada extra. |
+| `dinamico` | Cara completa, subtítulos limpios (minúsculas, 1–2 palabras, marcador amarillo y nombres en cursiva), **primeros planos** (`zooms`) y gráficos seguidos. | Remotion para los subtítulos limpios (con ASS cae a los de siempre). |
+| `demo` | Escenario arriba (capturas, mapas, gráficos) y la cara en un marco redondeado abajo, fondo liso, subtítulos limpios entre ambos. | Remotion e imágenes reales (capturas con `capture` o subidas). |
+
+Otras piezas: `at_word` (el gráfico entra en la palabra exacta), `callout` (recuadro amarillo que resalta una zona de la captura, solo
+`demo`), `cta` (cierre «tutorial / enlace en mi perfil»), `emphasis` y `names` (palabras con marcador y nombres propios en cursiva).
+
+**Capturas de páginas públicas:** `python -m app.cli capture <url> --out trabajo/<nombre>/materiales/x.png [--selector css] [--full]`
+(Playwright + Chromium, ya instalados en la nube; en otro computador `npm i -g playwright`). Solo páginas públicas, sin iniciar sesión
+ni contraseñas. El contenedor solo llega a los sitios que permite la red del entorno: si un sitio no abre (`SIN_ACCESO`), hay que
+agregarlo a los hosts permitidos del entorno o mandar la captura. El agente mira cada captura antes de usarla y cita la fuente.
+
 ## Qué pasa por dentro
 ```bash
 bash scripts/setup_editor.sh
