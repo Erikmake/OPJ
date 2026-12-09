@@ -152,7 +152,13 @@ def prompt_bundle() -> dict[str, str]:
     bundle["manual_de_voz"] = read_instruction(cfg.get("voice_manual", "manual_de_voz.md"))
     bundle["manual_edicion"] = read_instruction(cfg.get("editing_manual", "manual_edicion.md"))
     bundle["manual_ganchos"] = read_instruction(cfg.get("visual_manual", "manual_ganchos_y_graficos.md"))
+    bundle["linea_editorial"] = read_instruction(cfg.get("editorial_line", "linea_editorial.md"))
+    bundle["historias"] = read_instruction(cfg.get("stories", "historias.md"))
     return bundle
+
+
+# Partes del paquete que no son especialistas (manuales y contexto compartido).
+SHARED_PARTS = ("ejecutivo", "manual_de_voz", "manual_edicion", "manual_ganchos", "linea_editorial", "historias")
 
 
 def content_hash(text: str) -> str:
@@ -348,8 +354,7 @@ class _PlanModel(BaseModel):
 def system_prompt() -> str:
     """Instrucciones completas del equipo editorial (las mismas para la API y para el agente del chat)."""
     b = prompt_bundle()
-    specialists = "\n\n".join(f"## Especialista `{k}`\n{v}" for k, v in b.items()
-                              if k not in ("ejecutivo", "manual_de_voz", "manual_edicion", "manual_ganchos"))
+    specialists = "\n\n".join(f"## Especialista `{k}`\n{v}" for k, v in b.items() if k not in SHARED_PARTS)
     vcfg = video_config()
     cfg = vcfg["clips"]
     max_speed = float(vcfg.get("speed", {}).get("max", 1.0)) if vcfg.get("speed", {}).get("enabled", True) else 1.0
@@ -358,6 +363,9 @@ def system_prompt() -> str:
         f"# Director ejecutivo\n{b['ejecutivo']}\n\n{specialists}\n\n"
         f"# Manual de voz\n{b['manual_de_voz']}\n\n# Manual de edición\n{b['manual_edicion']}\n\n"
         f"# Manual de ganchos y gráficos\n{b['manual_ganchos']}\n\n"
+        f"# Línea editorial (personaje, temas y límites)\n{b['linea_editorial']}\n\n"
+        "# Banco de historias de quien habla (contexto: sirve para entender la grabación, no para agregar frases "
+        f"que no dijo; las cifras del video salen de la transcripción)\n{b['historias']}\n\n"
         "# Formato de la respuesta\n"
         f"- `director` debe ser uno de: {', '.join(director_names())}.\n"
         "- `editorial_decision`: `publish` si hay al menos un video publicable, si no `discard` (y `clips` vacío).\n"

@@ -25,17 +25,24 @@ directors:
   estrategia:
     name: Director de Estrategia
     instructions: director_estrategia.md
-    keywords: [mercado público, licitaci, compra pública, chilecompra, propuesta, proyecto, estrategia, solución, proveedor del estado]
+    keywords: [mercado público, licitaci, compra pública, compra ágil, chilecompra, propuesta, proyecto, estrategia, proveedor del estado]
     hashtags: ["#mercadopublico", "#licitaciones", "#estrategia", "#chile"]
+  remates:
+    name: Director de Remates
+    instructions: director_remates.md
+    keywords: [remate, rematar, subasta, martillero, remanente, adjudic, vale vista, hipoteca, embargo, tribunal, juzgado, propiedad]
+    hashtags: ["#remates", "#rematesjudiciales", "#propiedades", "#chile"]
   estilo_vida:
     name: Director de Estilo de Vida
     instructions: director_estilo_vida.md
-    keywords: [gimnasio, gym, disciplina, entren, hábito, rutina, salud, mañana, reflexión, motivación]
+    keywords: [gimnasio, gym, disciplina, entren, hábito, rutina, salud, mañana, trotar, suplement, reflexión, motivación]
     hashtags: ["#disciplina", "#habitos", "#gym", "#estilodevida"]
 
 executive:
   instructions: director_ejecutivo.md
 voice_manual: manual_de_voz.md
+editorial_line: linea_editorial.md   # personaje, temas y porcentajes (lo lee también el guionista)
+stories: historias.md                # banco de historias de Nike (lo alimenta la persona)
 editing_manual: manual_edicion.md
 visual_manual: manual_ganchos_y_graficos.md
 publishing_manual: manual_publicacion.md

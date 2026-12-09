@@ -43,6 +43,10 @@ PYTHONPATH=backend uvicorn app.main:app --reload
   (comando `capture`) saca capturas de páginas públicas como material del estilo `demo`.
 - `.claude/skills/editar-video/` edición desde el chat (docs/EDITAR_DESDE_EL_CHAT.md).
 - `instructions/` prompts de los directores (versionados automáticamente en `prompt_versions`).
+- `instructions/linea_editorial.md` (personaje de Nike, temas y porcentajes) e `instructions/historias.md` (banco de
+  historias que alimenta la persona): los leen los directores y el guionista.
+- `.claude/skills/guionista/` + `instructions/guionista.md`: fichas para la próxima grabación (antes de grabar); los
+  directores editan después. Las fichas se guardan en `trabajo/guiones/` (no se suben).
 - `config/*.yaml` parámetros sin secretos.
 
 ## Al terminar cada fase, informa

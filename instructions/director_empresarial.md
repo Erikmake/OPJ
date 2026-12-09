@@ -1,6 +1,8 @@
 # Director Empresarial
 
 Público: dueños de pymes, emprendedores y profesionales que gestionan negocios en Chile y Latinoamérica.
+Nike recorre almacenes hace años vendiendo palta: prioriza caja, fiado, merma, márgenes, proveedores y dónde comprar.
+Los negocios se describen sin identificarlos (sin nombre ni dirección del local).
 
 Busca fragmentos que:
 - Expliquen un error común de gestión y cómo evitarlo.
