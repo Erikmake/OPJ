@@ -37,12 +37,20 @@ PYTHONPATH=backend uvicorn app.main:app --reload
 ## Mapa del código
 - `backend/app/api/` rutas HTTP (sin lógica pesada).
 - `backend/app/services/` lógica: `pipeline.py` orquesta; `editorial.py` directores; `video_editor.py` FFmpeg;
-  `publishing.py` aprobación e idempotencia; `learning.py` análisis; `queue.py` cola sobre PostgreSQL.
+  `publishing.py` aprobación e idempotencia; `learning.py` análisis; `queue.py` cola sobre PostgreSQL;
+  `compliance.py` revisor de cumplimiento al aprobar (reglas en `config/compliance.yaml`, un clip por plataforma,
+  incidentes de cuentas); `business.py` consultas/ventas por video, fichas del guionista y reporte de mezcla de temas
+  (`topics` en `config/directors.yaml`). Comandos: `reporte`, `consulta`, `fichas`, `incidente`.
 - `backend/app/integrations/` plataformas (simulada, TikTok, Instagram).
 - `backend/app/services/styles.py` estilos de video que elige el director (`hablado`, `dinamico`, `demo`); `scripts/capture.mjs`
   (comando `capture`) saca capturas de páginas públicas como material del estilo `demo`.
 - `.claude/skills/editar-video/` edición desde el chat (docs/EDITAR_DESDE_EL_CHAT.md).
 - `instructions/` prompts de los directores (versionados automáticamente en `prompt_versions`).
+- `instructions/linea_editorial.md` (personaje de Nike, temas y porcentajes) e `instructions/historias.md` (banco de
+  historias que alimenta la persona): los leen los directores y el guionista.
+- `.claude/skills/guionista/` + `instructions/guionista.md`: fichas para la próxima grabación (antes de grabar); los
+  directores editan después. Las fichas se guardan en `trabajo/guiones/` (no se suben) y se cargan a la base con
+  `fichas cargar`; el plan editorial las une al clip con `card`, y el analista mide qué temas e historias rinden.
 - `config/*.yaml` parámetros sin secretos.
 
 ## Al terminar cada fase, informa

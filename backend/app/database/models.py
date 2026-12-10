@@ -137,6 +137,9 @@ class Clip(Base):
     narrative_structure: Mapped[str | None] = mapped_column(String(64))
     director: Mapped[str | None] = mapped_column(String(64), index=True)
     editing_style: Mapped[str | None] = mapped_column(String(64))
+    # Ficha del guionista que dio origen al clip (para saber qué temas e historias funcionan)
+    script_card_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("script_cards.id", ondelete="SET NULL", name="fk_clips_script_card_id"), index=True)
     storage_key: Mapped[str | None] = mapped_column(String(500))
     thumbnail_key: Mapped[str | None] = mapped_column(String(500))
     qc_report: Mapped[Any | None] = mapped_column(JSONType)
@@ -189,7 +192,11 @@ class PublishingJob(Base):
     retry_count: Mapped[int] = mapped_column(Integer, default=0)
     locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error_message: Mapped[str | None] = mapped_column(Text)
+    # Código corto por publicación (p. ej. «L7K2Q»): la persona lo escribe por WhatsApp y así se sabe
+    # de qué video vino cada consulta.
+    tracking_code: Mapped[str | None] = mapped_column(String(16))
     created_at: Mapped[datetime] = created()
+    __table_args__ = (UniqueConstraint("tracking_code", name="uq_publishing_jobs_tracking_code"),)
 
 
 class Publication(Base):
@@ -231,6 +238,57 @@ class MetricSnapshot(Base):
         UniqueConstraint("publication_id", "checkpoint", name="uq_snapshot_checkpoint"),
         Index("ix_snapshot_captured", "captured_at"),
     )
+
+
+class AccountIncident(Base):
+    """Avisos de la plataforma sobre una cuenta (se anotan a mano: no hay API verificada para esto)."""
+
+    __tablename__ = "account_incidents"
+    id: Mapped[uuid.UUID] = pk()
+    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), index=True)
+    # advertencia | video_bajado | restriccion | suspension | alcance_bajo
+    kind: Mapped[str] = mapped_column(String(32))
+    detail: Mapped[str] = mapped_column(Text, default="")
+    clip_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("clips.id", ondelete="SET NULL"))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = created()
+
+
+class Lead(Base):
+    """Consulta o venta que llegó por WhatsApp (u otro canal) a partir de un video."""
+
+    __tablename__ = "leads"
+    id: Mapped[uuid.UUID] = pk()
+    publishing_job_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("publishing_jobs.id", ondelete="SET NULL"),
+                                                                index=True)
+    clip_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("clips.id", ondelete="SET NULL"), index=True)
+    account_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"))
+    tracking_code: Mapped[str | None] = mapped_column(String(16))
+    channel: Mapped[str] = mapped_column(String(32), default="whatsapp")
+    status: Mapped[str] = mapped_column(String(16), default="consulta")  # consulta | cliente | perdido
+    product: Mapped[str | None] = mapped_column(String(64))  # licitacion_pro | cerebro_colectivo | oportunidad_judicial
+    amount_clp: Mapped[int | None] = mapped_column(BigInteger)
+    note: Mapped[str] = mapped_column(Text, default="")
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    created_at: Mapped[datetime] = created()
+
+
+class ScriptCard(Base):
+    """Ficha del guionista (antes de grabar). El clip la referencia para medir qué temas e historias rinden."""
+
+    __tablename__ = "script_cards"
+    id: Mapped[uuid.UUID] = pk()
+    code: Mapped[str] = mapped_column(String(32), unique=True)  # p. ej. G-20261210-07
+    session_date: Mapped[str | None] = mapped_column(String(10))  # AAAA-MM-DD de la grabación prevista
+    topic: Mapped[str] = mapped_column(String(32), index=True)  # tema de la línea editorial
+    hook: Mapped[str] = mapped_column(Text)
+    alt_hook: Mapped[str | None] = mapped_column(Text)
+    points: Mapped[Any] = mapped_column(JSONType, default=list)
+    story_ref: Mapped[str | None] = mapped_column(String(200))  # historia del banco que la respalda
+    closing: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="planned")  # planned | recorded | discarded
+    created_at: Mapped[datetime] = created()
 
 
 # --------------------------------------------------------------------------- aprendizaje

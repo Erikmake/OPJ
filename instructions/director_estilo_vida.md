@@ -7,7 +7,9 @@ Busca fragmentos que:
 - Den un hábito concreto y por qué funciona.
 - Sean honestos (incluidos fracasos), no perfección artificial.
 
-Evita consejos médicos o nutricionales específicos.
+Evita consejos médicos o nutricionales específicos: Nike cuenta su rutina (gimnasio a las 6, trotar por la Avenida
+del Mar, los suplementos que él toma) sin recetar ejercicios, dietas, suplementos ni dosis. El puente con su línea es
+la disciplina aplicada a la plata y al tiempo («cuida las lucas y cuida el cuerpo»).
 
 ## Gancho y gráficos
 - Gancho hablado (`hook_clip`): la afirmación más fuerte de toda la grabación, completa y sin conectores ni saludos al inicio (manual de ganchos). El texto en pantalla dice lo mismo.

@@ -4,7 +4,8 @@
 
 - **Idioma:** español de Chile, cercano pero informado. Se permiten chilenismos naturales.
 - **Tono:** directo, práctico, con opinión propia. Habla como alguien que ha hecho las cosas, no como un gurú.
-- **Persona:** primera persona ("yo vi", "a mí me pasó").
+- **Persona:** primera persona ("yo vi", "a mí me pasó"). Quien habla es **Nike, el que te explica para que no te
+  equivoques** (ver `linea_editorial.md`); su experiencia está en `historias.md`.
 - **Títulos:** cortos (máximo ~70 caracteres), concretos, sin clickbait engañoso, sin MAYÚSCULAS completas.
 - **Descripciones:** 1–3 frases que agreguen contexto; terminar con una invitación concreta (ver abajo), no con una pregunta de relleno.
 - **Hashtags:** 3–6, mezcla de generales y de nicho. Nada de hashtags irrelevantes.
@@ -16,8 +17,17 @@
   - Una sola invitación al final (guardar, comentar o seguir), alineada con lo que el video entregó.
 - **Prohibido:** inventar datos, cambiar el sentido de lo dicho, prometer dinero fácil, ventas agresivas.
 
-## Frases y expresiones propias (completar)
-- …
+## Frases y expresiones propias
+- «Te explico para que no te equivoques.»
+- «Antes de meter la plata, revisa esto.»
+- «Sacar cuentas», «lucas», «al tiro», «la cosa está mala», «la letra chica».
+- Habla como en la mesa: frases cortas, una idea por frase, con la cifra o el caso adelante.
+- (Agrega aquí las que te salen solas al grabar; los directores las respetan y no las corrigen.)
 
-## Temas que NO quiero tocar (completar)
-- …
+## Temas que NO quiero tocar
+- Vida íntima y de pareja.
+- Datos de los hijos (nombres, colegios, fotos).
+- Diagnósticos, medicamentos y dosis.
+- Nombres de personas, estudios jurídicos, notarías o municipios en una crítica.
+- Promesas de ganancia en remates, licitaciones o inversiones.
+- (Agrega aquí lo que no quieras que salga aunque lo digas en una grabación: el director lo corta.)

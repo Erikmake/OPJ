@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import secrets
 import tempfile
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -14,7 +15,7 @@ from app.config import get_settings, publishing_config
 from app.database.models import Account, Clip, OAuthCredential, Publication, PublishingJob, Script
 from app.integrations import get_publisher
 from app.integrations.base import PublishRequest, PublishResult
-from app.services import audit, crypto, notifier
+from app.services import audit, compliance, crypto, notifier
 from app.services.queue import enqueue
 from app.services.scheduler import suggest_slots
 from app.services.storage import get_storage
@@ -27,6 +28,25 @@ PENDING_STATES = ["waiting", "in_progress", "submitted", "ready"]
 
 class PublishingError(RuntimeError):
     pass
+
+
+class ComplianceError(PublishingError):
+    """El revisor de cumplimiento encontró un bloqueo y no se dio un motivo para seguir."""
+
+    def __init__(self, findings: list[compliance.Finding]):
+        self.findings = findings
+        super().__init__("Revisor de cumplimiento: " + " | ".join(f.message for f in compliance.blocking(findings)))
+
+
+# Sin letras ni números que se confundan al escribirlos (0/O, 1/I/L)
+_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+
+def new_tracking_code(db: Session, length: int = 5) -> str:
+    while True:
+        code = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(length))
+        if db.scalar(select(PublishingJob.id).where(PublishingJob.tracking_code == code)) is None:
+            return code
 
 
 def latest_script(db: Session, clip_id: uuid.UUID, platform: str) -> Script | None:
@@ -50,14 +70,31 @@ def edit_script(db: Session, clip: Clip, platform: str, *, title: str | None = N
 
 
 def approve_clip(db: Session, clip: Clip, account_ids: list[uuid.UUID],
-                 scheduled_at: datetime | None = None) -> list[PublishingJob]:
+                 scheduled_at: datetime | None = None, override_reason: str | None = None) -> list[PublishingJob]:
+    """Aprueba el clip para esas cuentas, después de pasar por el revisor de cumplimiento.
+
+    Un bloqueo detiene la aprobación salvo que la persona escriba un motivo (`override_reason`), que queda en
+    auditoría. Las advertencias no detienen: quedan en `clip.qc_report["compliance"]` y en auditoría.
+    """
     if clip.status not in ("pending_review", "approved"):
         raise PublishingError(f"El clip está en estado '{clip.status}' y no puede aprobarse")
-    jobs = []
-    for account_id in account_ids:
+    accounts = []
+    for account_id in dict.fromkeys(account_ids):
         account = db.get(Account, account_id)
         if account is None or not account.enabled:
             raise PublishingError(f"Cuenta {account_id} inexistente o deshabilitada")
+        accounts.append(account)
+    findings = compliance.review(db, clip, accounts)
+    blocks = compliance.blocking(findings)
+    if blocks and not (override_reason and override_reason.strip()):
+        audit.log(db, "compliance_blocked", "clip", clip.id, {"findings": [f.as_dict() for f in blocks]})
+        raise ComplianceError(findings)
+    clip.qc_report = {**(clip.qc_report or {}), "compliance": [f.as_dict() for f in findings]}
+    if findings:
+        audit.log(db, "compliance_override" if blocks else "compliance_warnings", "clip", clip.id,
+                  {"findings": [f.as_dict() for f in findings], "reason": override_reason if blocks else None})
+    jobs = []
+    for account in accounts:
         key = f"clip:{clip.id}:account:{account.id}"
         job = db.scalar(select(PublishingJob).where(PublishingJob.idempotency_key == key))
         if job and job.publishing_status in ("published", "in_progress", "submitted", "ready"):
@@ -67,7 +104,8 @@ def approve_clip(db: Session, clip: Clip, account_ids: list[uuid.UUID],
         script = latest_script(db, clip.id, account.platform)
         privacy = publishing_config().get("tiktok", {}).get("default_privacy_level") if account.platform == "tiktok" else None
         if job is None:
-            job = PublishingJob(clip_id=clip.id, account_id=account.id, idempotency_key=key, scheduled_at=when)
+            job = PublishingJob(clip_id=clip.id, account_id=account.id, idempotency_key=key, scheduled_at=when,
+                                tracking_code=new_tracking_code(db))
             db.add(job)
         job.scheduled_at = when
         job.script_id = script.id if script else None
@@ -218,7 +256,12 @@ def caption_for(db: Session, job: PublishingJob, platform: str) -> str:
     script = db.get(Script, job.script_id) if job.script_id else latest_script(db, job.clip_id, platform)
     if script is None:
         return ""
-    return notifier.build_caption(script.title, script.description, list(script.hashtags or []))
+    description = script.description
+    cfg = publishing_config()
+    if cfg.get("tracking_code_in_caption") and job.tracking_code:
+        line = cfg.get("tracking_code_template", "Código {code}").format(code=job.tracking_code)
+        description = f"{description}\n\n{line}" if description else line
+    return notifier.build_caption(script.title, description, list(script.hashtags or []))
 
 
 def _make_ready(db: Session, job: PublishingJob, account: Account, clip: Clip) -> PublishingJob:
@@ -229,7 +272,8 @@ def _make_ready(db: Session, job: PublishingJob, account: Account, clip: Clip) -
     try:
         provider = notifier.notify_ready(platform=account.platform, account_name=account.account_name,
                                          caption=caption_for(db, job, account.platform),
-                                         video_key=clip.storage_key, job_id=str(job.id))
+                                         video_key=clip.storage_key, job_id=str(job.id),
+                                         tracking_code=job.tracking_code)
         job.notified_at = datetime.now(timezone.utc)
         audit.log(db, "assisted_ready", "publishing_job", job.id, {"notified_by": provider})
     except notifier.NotifyError as exc:

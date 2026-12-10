@@ -42,5 +42,5 @@ def job_out(j: PublishingJob) -> dict:
         "id": str(j.id), "clip_id": str(j.clip_id), "account_id": str(j.account_id),
         "scheduled_at": j.scheduled_at.isoformat(), "approval_status": j.approval_status,
         "publishing_status": j.publishing_status, "retry_count": j.retry_count, "error_message": j.error_message,
-        "privacy_level": j.privacy_level,
+        "privacy_level": j.privacy_level, "tracking_code": j.tracking_code,
     }

@@ -346,5 +346,88 @@ CREATE INDEX ix_snapshot_captured ON metric_snapshots (captured_at);
 
 INSERT INTO alembic_version (version_num) VALUES ('3c10a7b30e35') RETURNING alembic_version.version_num;
 
+-- Running upgrade 3c10a7b30e35 -> 74d16e91ccec
+
+ALTER TABLE accounts ADD COLUMN publish_method VARCHAR(16) DEFAULT 'assisted' NOT NULL;
+
+ALTER TABLE publications ADD COLUMN manual BOOLEAN DEFAULT false NOT NULL;
+
+ALTER TABLE publishing_jobs ADD COLUMN notified_at TIMESTAMP WITH TIME ZONE;
+
+UPDATE alembic_version SET version_num='74d16e91ccec' WHERE alembic_version.version_num = '3c10a7b30e35';
+
+-- Running upgrade 74d16e91ccec -> fff40f65acf6
+
+CREATE TABLE script_cards (
+    id UUID NOT NULL, 
+    code VARCHAR(32) NOT NULL, 
+    session_date VARCHAR(10), 
+    topic VARCHAR(32) NOT NULL, 
+    hook TEXT NOT NULL, 
+    alt_hook TEXT, 
+    points JSONB NOT NULL, 
+    story_ref VARCHAR(200), 
+    closing TEXT, 
+    status VARCHAR(16) NOT NULL, 
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+    PRIMARY KEY (id), 
+    UNIQUE (code)
+);
+
+CREATE INDEX ix_script_cards_topic ON script_cards (topic);
+
+CREATE TABLE account_incidents (
+    id UUID NOT NULL, 
+    account_id UUID NOT NULL, 
+    kind VARCHAR(32) NOT NULL, 
+    detail TEXT NOT NULL, 
+    clip_id UUID, 
+    occurred_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+    resolved_at TIMESTAMP WITH TIME ZONE, 
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+    PRIMARY KEY (id), 
+    FOREIGN KEY(account_id) REFERENCES accounts (id) ON DELETE CASCADE, 
+    FOREIGN KEY(clip_id) REFERENCES clips (id) ON DELETE SET NULL
+);
+
+CREATE INDEX ix_account_incidents_account_id ON account_incidents (account_id);
+
+CREATE TABLE leads (
+    id UUID NOT NULL, 
+    publishing_job_id UUID, 
+    clip_id UUID, 
+    account_id UUID, 
+    tracking_code VARCHAR(16), 
+    channel VARCHAR(32) NOT NULL, 
+    status VARCHAR(16) NOT NULL, 
+    product VARCHAR(64), 
+    amount_clp BIGINT, 
+    note TEXT NOT NULL, 
+    received_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+    PRIMARY KEY (id), 
+    FOREIGN KEY(account_id) REFERENCES accounts (id) ON DELETE SET NULL, 
+    FOREIGN KEY(clip_id) REFERENCES clips (id) ON DELETE SET NULL, 
+    FOREIGN KEY(publishing_job_id) REFERENCES publishing_jobs (id) ON DELETE SET NULL
+);
+
+CREATE INDEX ix_leads_clip_id ON leads (clip_id);
+
+CREATE INDEX ix_leads_publishing_job_id ON leads (publishing_job_id);
+
+CREATE INDEX ix_leads_received_at ON leads (received_at);
+
+ALTER TABLE clips ADD COLUMN script_card_id UUID;
+
+CREATE INDEX ix_clips_script_card_id ON clips (script_card_id);
+
+ALTER TABLE clips ADD CONSTRAINT fk_clips_script_card_id FOREIGN KEY(script_card_id) REFERENCES script_cards (id) ON DELETE SET NULL;
+
+ALTER TABLE publishing_jobs ADD COLUMN tracking_code VARCHAR(16);
+
+ALTER TABLE publishing_jobs ADD CONSTRAINT uq_publishing_jobs_tracking_code UNIQUE (tracking_code);
+
+UPDATE alembic_version SET version_num='fff40f65acf6' WHERE alembic_version.version_num = '74d16e91ccec';
+
 COMMIT;
 

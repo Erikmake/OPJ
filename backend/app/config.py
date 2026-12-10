@@ -102,3 +102,8 @@ def directors_config() -> dict[str, Any]:
 @lru_cache
 def costs_config() -> dict[str, Any]:
     return _load_yaml("costs.yaml")
+
+
+@lru_cache
+def compliance_config() -> dict[str, Any]:
+    return _load_yaml("compliance.yaml")

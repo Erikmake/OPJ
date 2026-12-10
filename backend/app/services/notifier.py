@@ -32,7 +32,8 @@ def build_caption(title: str, description: str, hashtags: list[str]) -> str:
     return "\n\n".join(parts)
 
 
-def notify_ready(*, platform: str, account_name: str, caption: str, video_key: str | None, job_id: str) -> str:
+def notify_ready(*, platform: str, account_name: str, caption: str, video_key: str | None, job_id: str,
+                 tracking_code: str | None = None) -> str:
     """Envía el aviso. Devuelve el proveedor usado; lanza NotifyError si falla."""
     s = get_settings()
     if s.notify_provider != "telegram":
@@ -60,6 +61,8 @@ def notify_ready(*, platform: str, account_name: str, caption: str, video_key: s
                     sent_video = True
             text = (header if not sent_video else "📋 Texto para copiar:") + f"\n\n{caption}\n\n" \
                 f"Cuando lo publiques, confírmalo aquí: {panel}"
+            if tracking_code:
+                text += f"\n\n🔖 Código de seguimiento: {tracking_code} (anótalo cuando llegue una consulta por este video)"
             r = http.post(f"{base}/sendMessage", data={"chat_id": s.telegram_chat_id, "text": text[:4000],
                                                        "disable_web_page_preview": "true"})
             r.raise_for_status()

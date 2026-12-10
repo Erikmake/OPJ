@@ -1,0 +1,60 @@
+# Revisor de cumplimiento: se aplica al aprobar un clip (antes de que quede programado).
+# Revisa lo que dice el video (texto transcrito y gancho) y los textos de publicación de cada plataforma.
+#
+# severity:
+#   bloqueo     -> la aprobación se detiene. Solo sigue si la persona escribe un motivo (queda en auditoría).
+#   advertencia -> se aprueba igual, pero la advertencia se muestra y queda registrada.
+#
+# Las reglas salen de instructions/linea_editorial.md (límites y polémica) y de las normas comunitarias
+# de TikTok e Instagram (datos personales, afirmaciones financieras engañosas, consejos de salud).
+# Es un filtro de palabras: no entiende contexto. Ante la duda, avisa; la decisión final es humana.
+# Los patrones son expresiones regulares de Python; sin `case_sensitive: true` ignoran mayúsculas.
+
+rules:
+  - id: rut
+    severity: bloqueo
+    message: "Aparece un RUT. Es un dato personal: no se publica (bórralo del texto o tapa la captura)."
+    pattern: '\b\d{1,2}\.?\d{3}\.?\d{3}-[\dk]\b'
+
+  - id: rol_causa
+    severity: bloqueo
+    message: "Aparece un rol de causa. Identifica a las personas del juicio: no se publica."
+    pattern: '\b(rol\s*(n[°º.]?\s*)?)?[cvoe]-\d{1,6}-\d{4}\b'
+
+  - id: promesa_ganancia
+    severity: bloqueo
+    message: "Promete ganancias. La línea editorial lo prohíbe y las plataformas lo tratan como engaño financiero."
+    pattern: '(ganancias?|rentabilidad|retorno|utilidad(es)?)\s+(asegurad|garantizad|segur)\w*|vas a ganar|te vas a hacer rico|plata segura|sin ning[uú]n riesgo|duplic\w+ tu (plata|dinero|inversi[oó]n)|hazte rico'
+
+  - id: dosis
+    severity: bloqueo
+    message: "Indica dosis o cantidades de un suplemento o medicamento. Nike cuenta su rutina, no receta."
+    pattern: '\b\d+([.,]\d+)?\s?(mg|mcg|miligramos|ui)\b|\btoma(r|te)?\s+\d+\s+(pastillas|c[aá]psulas|tabletas|gramos)'
+
+  - id: acusacion_delito
+    severity: advertencia
+    message: "Acusa un delito. Solo con sentencia o documento, y sin nombre de la persona ni del estudio."
+    pattern: '\b(estafador\w*|estafa(ron)?|ladr[oó]n\w*|delincuente\w*|corrupt[oa]s?|robaron|nos rob[oó]|me rob[oó])\b'
+
+  - id: nombre_en_critica
+    severity: advertencia
+    message: "Parece nombrar a un profesional o institución con nombre y apellido. En la polémica va el caso, nunca el nombre."
+    case_sensitive: true
+    pattern: '\b([Aa]bogad[oa]|[Nn]otari[oa]|[Mm]artillero|[Jj]uez|[Ee]studio|[Cc]onservador)\s+(don\s+|doña\s+)?[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+)?'
+
+  - id: telefono_correo
+    severity: advertencia
+    message: "Aparece un teléfono o correo. Si no es el WhatsApp oficial de Nike, es un dato personal."
+    pattern: '(\+?56\s?)?\b9\s?\d{4}\s?\d{4}\b|[\w.+-]+@[\w-]+\.[\w.]+'
+
+  - id: groseria
+    severity: advertencia
+    message: "Hay una grosería. La línea editorial pide polémica sin groserías frente a cámara."
+    pattern: '\b(huev[oó]n\w*|we[oó]n\w*|conchetumare|ctm|chucha|culia[od]\w*|mierda|put[ao]s?)\b'
+
+# Incidentes de cuenta (se anotan con `incidente`): con uno de estos tipos sin resolver no se aprueban
+# clips para esa cuenta.
+blocking_incidents: [suspension, restriccion]
+# Incidentes recientes de estos tipos generan una advertencia al aprobar en esa cuenta.
+warning_incidents: [advertencia, video_bajado, alcance_bajo]
+warning_incident_days: 30

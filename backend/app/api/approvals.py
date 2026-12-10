@@ -10,8 +10,8 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import Admin, get_db
 from app.api.serializers import clip_out, job_out
-from app.database.models import Clip, PublishingJob
-from app.services import publishing
+from app.database.models import Account, Clip, PublishingJob
+from app.services import compliance, publishing
 
 router = APIRouter(prefix="/api", tags=["approvals"], dependencies=[Admin])
 
@@ -25,6 +25,8 @@ class ScriptPatch(BaseModel):
 class ApproveIn(BaseModel):
     account_ids: list[uuid.UUID]
     scheduled_at: datetime | None = None
+    # Motivo para aprobar pese a un bloqueo del revisor de cumplimiento (queda en auditoría)
+    override_reason: str | None = None
 
 
 class RejectIn(BaseModel):
@@ -63,11 +65,28 @@ def approve(cid: uuid.UUID, body: ApproveIn, db: Session = Depends(get_db)) -> d
     if not body.account_ids:
         raise HTTPException(400, "Elige al menos una cuenta de destino")
     try:
-        jobs = publishing.approve_clip(db, clip, body.account_ids, _aware(body.scheduled_at))
+        jobs = publishing.approve_clip(db, clip, body.account_ids, _aware(body.scheduled_at), body.override_reason)
+    except publishing.ComplianceError as exc:
+        db.commit()  # guarda el registro del bloqueo en auditoría
+        raise HTTPException(409, {"message": str(exc), "findings": [f.as_dict() for f in exc.findings]}) from exc
     except publishing.PublishingError as exc:
         raise HTTPException(409, str(exc)) from exc
     db.commit()
     return {"clip": clip_out(db, clip), "jobs": [job_out(j) for j in jobs]}
+
+
+@router.get("/clips/{cid}/compliance")
+def clip_compliance(cid: uuid.UUID, account_ids: str = "", db: Session = Depends(get_db)) -> dict:
+    """Lo que diría el revisor de cumplimiento si se aprobara ahora (no cambia nada)."""
+    clip = _clip(db, cid)
+    accounts = []
+    for raw in filter(None, account_ids.split(",")):
+        acc = db.get(Account, uuid.UUID(raw.strip()))
+        if acc is None:
+            raise HTTPException(404, f"Cuenta {raw} inexistente")
+        accounts.append(acc)
+    findings = compliance.review(db, clip, accounts)
+    return {"blocked": bool(compliance.blocking(findings)), "findings": [f.as_dict() for f in findings]}
 
 
 @router.post("/clips/{cid}/reject")
