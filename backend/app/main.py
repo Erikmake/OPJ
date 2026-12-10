@@ -7,14 +7,14 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from sqlalchemy import text
 
-from app.api import accounts, analytics, approvals, costs, media, publications, uploads, videos
+from app.api import accounts, analytics, approvals, business, costs, media, publications, uploads, videos
 from app.config import get_settings
 from app.database.session import get_engine
 
 app = FastAPI(title="VideoBrain", version="0.1.0")
 
 for r in (uploads.router, media.router, videos.router, approvals.router, accounts.router,
-          publications.router, analytics.router, costs.router):
+          publications.router, analytics.router, costs.router, business.router):
     app.include_router(r)
 
 PANEL = Path(__file__).parent / "static" / "panel.html"

@@ -30,8 +30,8 @@ from sqlalchemy import func, select
 from app.database.models import Account, Clip, CostEvent, ProcessingRun, Recording, Script
 from app.database.session import get_sessionmaker
 from app.services import editorial, media, queue, transcription
-from app.services.material import load_library, set_library
 from app.services.learning import recommendations, run_learning
+from app.services.material import load_library, set_library
 from app.services.retention import cleanup
 from app.services.storage import get_storage
 from app.workers.runner import HANDLERS, run_forever, tick
@@ -248,6 +248,110 @@ def cmd_seed_demo() -> int:
     return 0
 
 
+def _account_by_name(db, name: str):
+    from sqlalchemy import select
+
+    from app.database.models import Account
+
+    accs = db.scalars(select(Account).where(Account.account_name == name)).all()
+    if len(accs) != 1:
+        raise SystemExit(f"Cuenta «{name}»: {'no existe' if not accs else 'hay varias con ese nombre (usa el id)'}")
+    return accs[0]
+
+
+def cmd_business(args) -> int:
+    """Reporte de mezcla, consultas/ventas, fichas del guionista e incidentes de cuentas."""
+    import uuid as _uuid
+    from datetime import datetime as _dt
+    from datetime import timezone
+
+    from app.database.models import Clip, Lead
+    from app.services import business, compliance
+
+    with get_sessionmaker()() as db:
+        try:
+            if args.cmd == "reporte":
+                r = business.mix_report(db, days=args.dias)
+                print(json.dumps(r, indent=2, ensure_ascii=False) if args.json else business.format_mix_report(r))
+                return 0
+            if args.cmd == "consulta":
+                if args.id:
+                    lead = db.get(Lead, _uuid.UUID(args.id))
+                    if lead is None:
+                        raise business.BusinessError("Consulta inexistente")
+                    business.update_lead(db, lead, status=args.estado, amount_clp=args.monto, product=args.producto)
+                else:
+                    if not args.codigo and not args.clip:
+                        raise business.BusinessError("Indica --codigo (del video) o --clip")
+                    lead = business.record_lead(db, code=args.codigo, clip_id=_uuid.UUID(args.clip) if args.clip else None,
+                                                status=args.estado or "consulta", product=args.producto,
+                                                amount_clp=args.monto, channel=args.canal, note=args.nota or "")
+                db.commit()
+                print(f"Consulta {lead.id} · {lead.status} · producto {lead.product or '–'}"
+                      f"{f' · ${lead.amount_clp:,} CLP'.replace(',', '.') if lead.amount_clp else ''}")
+                return 0
+            if args.cmd == "fichas":
+                if args.accion == "cargar":
+                    new, upd = business.load_cards_file(db, args.valor)
+                    db.commit()
+                    print(f"Fichas nuevas: {new} · actualizadas: {upd}")
+                elif args.accion == "vincular":
+                    if not args.codigo:
+                        raise business.BusinessError("Uso: fichas vincular <clip_id> <código>")
+                    clip = db.get(Clip, _uuid.UUID(args.valor))
+                    if clip is None:
+                        raise business.BusinessError("Clip inexistente")
+                    card = business.link_card(db, clip, args.codigo)
+                    db.commit()
+                    print(f"Clip {str(clip.id)[:8]} unido a la ficha {card.code}")
+                else:  # rendimiento
+                    rows = business.card_performance(db)
+                    if args.json:
+                        print(json.dumps({"fichas": rows, "historias": business.story_performance(db)},
+                                         indent=2, ensure_ascii=False, default=str))
+                        return 0
+                    if not rows:
+                        print("Aún no hay fichas cargadas.")
+                    for r in rows:
+                        mv = f"{r['median_views']:.0f}" if r["median_views"] is not None else "–"
+                        print(f"{r['code']} [{r['topic']}] {r['status']} · pub {r['publications']} · vistas {mv} · "
+                              f"consultas {r['consultas']} · clientes {r['clientes']} · {r['hook'][:60]}")
+                    stories = business.story_performance(db)
+                    if stories:
+                        print("\nPor historia:")
+                        for st in stories:
+                            mv = f"{st['median_views']:.0f}" if st["median_views"] is not None else "–"
+                            print(f"  {st['story_ref']}: {st['publications']} pub · vistas {mv} · "
+                                  f"consultas {st['consultas']} · clientes {st['clientes']}")
+                return 0
+            if args.cmd == "incidente":
+                acc = _account_by_name(db, args.cuenta)
+                if args.resolver:
+                    from sqlalchemy import select
+
+                    from app.database.models import AccountIncident
+
+                    n = 0
+                    for inc in db.scalars(select(AccountIncident).where(AccountIncident.account_id == acc.id,
+                                                                        AccountIncident.resolved_at.is_(None))):
+                        inc.resolved_at = _dt.now(timezone.utc)
+                        n += 1
+                    db.commit()
+                    print(f"Incidentes resueltos en {acc.account_name}: {n}")
+                    return 0
+                if not args.tipo:
+                    raise business.BusinessError(f"Indica --tipo: {', '.join(compliance.INCIDENT_KINDS)}")
+                compliance.add_incident(db, acc, args.tipo, args.detalle or "",
+                                        clip_id=_uuid.UUID(args.clip) if args.clip else None)
+                db.commit()
+                print(f"Incidente anotado en {acc.account_name}: {args.tipo}")
+                return 0
+        except (business.BusinessError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="videobrain")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -280,7 +384,33 @@ def main(argv: list[str] | None = None) -> int:
     cp.add_argument("--wait", type=int, default=1500, help="milisegundos de espera antes de capturar")
     cp.add_argument("--scroll", type=int, default=0, help="píxeles que baja la página antes de capturar")
     cp.add_argument("--dark", action="store_true", help="pide la versión oscura de la página")
+    rp = sub.add_parser("reporte", help="mezcla de temas publicada vs meta, consultas y ventas por tema")
+    rp.add_argument("--dias", type=int, default=7)
+    rp.add_argument("--json", action="store_true")
+    ld = sub.add_parser("consulta", help="anota una consulta o venta que llegó por un video")
+    ld.add_argument("--codigo", help="código de seguimiento del video (p. ej. L7K2Q)")
+    ld.add_argument("--clip", help="id del clip, si no hay código")
+    ld.add_argument("--id", help="id de una consulta ya anotada, para cambiar su estado o monto")
+    ld.add_argument("--estado", choices=["consulta", "cliente", "perdido"])
+    ld.add_argument("--producto", help="licitacion_pro | cerebro_colectivo | oportunidad_judicial | otro")
+    ld.add_argument("--monto", type=int, help="monto de la venta en CLP")
+    ld.add_argument("--canal", default="whatsapp")
+    ld.add_argument("--nota")
+    fc = sub.add_parser("fichas", help="fichas del guionista: cargar, vincular a un clip, rendimiento")
+    fc.add_argument("accion", choices=["cargar", "vincular", "rendimiento"])
+    fc.add_argument("valor", nargs="?", help="cargar: archivo .json · vincular: id del clip")
+    fc.add_argument("codigo", nargs="?", help="vincular: código de la ficha")
+    fc.add_argument("--json", action="store_true")
+    ic = sub.add_parser("incidente", help="anota un aviso de la plataforma sobre una cuenta")
+    ic.add_argument("cuenta", help="nombre de la cuenta")
+    ic.add_argument("--tipo", choices=["advertencia", "video_bajado", "restriccion", "suspension", "alcance_bajo"])
+    ic.add_argument("--detalle")
+    ic.add_argument("--clip")
+    ic.add_argument("--resolver", action="store_true", help="marca como resueltos sus incidentes abiertos")
     args = ap.parse_args(argv)
+
+    if args.cmd in ("reporte", "consulta", "fichas", "incidente"):
+        return cmd_business(args)
 
     if args.cmd == "worker":
         if args.once:

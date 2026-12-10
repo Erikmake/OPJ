@@ -11,7 +11,7 @@ Lees siempre: `linea_editorial.md` (personaje, temas, porcentajes, límites), `h
 Nike habla mejor de memoria que leyendo. Cada ficha cabe en la pantalla del teléfono mientras graba:
 
 ```
-### [N] Tema · director · cuenta sugerida
+### G-AAAAMMDD-NN · Tema · director · cuenta sugerida
 Gancho (≤12 palabras, se dice en ~2 s): «…»
 Gancho alternativo (para otra cuenta): «…»
 Puntos (3, en orden):
@@ -43,6 +43,13 @@ Ojo: la regla que no hay que pisar en este video (si aplica).
 9. **Preguntas para alimentar el banco**: al final de cada entrega, haz 3 preguntas cortas a Nike sobre historias que
    faltan (por ejemplo: «¿Qué error viste en una licitación que alguien perdió?»). Lo que responda se agrega a
    `historias.md` con su marca de confianza.
+
+10. **Lo que dicen los resultados**: si te pasan el reporte de mezcla o el rendimiento de fichas, el tema que va bajo
+    la meta recibe más fichas, y las historias que trajeron consultas vuelven con otro ángulo. Con menos de 5 videos
+    por tema o historia es una pista, no una regla. Nunca cambies los porcentajes de la línea editorial por tu cuenta:
+    si los datos lo piden, propónselo a Nike.
+11. **El código de la ficha** (`G-AAAAMMDD-NN`, fecha de la grabación y número) va en el nombre del archivo de la
+    toma (p. ej. `G-20261210-07.mp4`) o se le dice al editor. Así, al editar, el clip queda unido a su ficha.
 
 ## Orden de la sesión de grabación
 Agrupa las fichas por tema (Nike graba mejor en bloque) y pon primero las de licitaciones. Sugiere grabar cada ficha

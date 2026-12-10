@@ -46,7 +46,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; setTimeout(() => t.style.display = 'none', 3500); }
 async function api(path, opts = {}) {
   const r = await fetch(path, { ...opts, headers: { 'Authorization': 'Bearer ' + tokenInput.value, ...(opts.body && !(opts.body instanceof FormData) ? {'Content-Type':'application/json'} : {}), ...(opts.headers||{}) } });
-  if (!r.ok) { const e = await r.json().catch(() => ({detail: r.statusText})); throw new Error(typeof e.detail === 'string' ? e.detail : JSON.stringify(e.detail)); }
+  if (!r.ok) { const e = await r.json().catch(() => ({detail: r.statusText}));
+    const err = new Error(typeof e.detail === 'string' ? e.detail : (e.detail?.message || JSON.stringify(e.detail)));
+    err.detail = e.detail; throw err; }
   return r.json();
 }
 const local = iso => iso ? new Date(iso).toLocaleString('es-CL', {timeZone:'America/Santiago'}) : '—';
@@ -128,8 +130,25 @@ async function saveScript(id) {
 async function approve(id) {
   const ids = [...document.querySelectorAll('.acc-'+id)].filter(x => x.checked).map(x => x.value);
   const w = $('#w-'+id).value;
-  await api(`/api/clips/${id}/approve`, {method:'POST', body: JSON.stringify({account_ids: ids, scheduled_at: w ? new Date(w).toISOString() : null})});
-  toast('Aprobado y programado'); render();
+  const body = {account_ids: ids, scheduled_at: w ? new Date(w).toISOString() : null};
+  let res;
+  try {
+    res = await api(`/api/clips/${id}/approve`, {method:'POST', body: JSON.stringify(body)});
+  } catch (e) {
+    const findings = e.detail?.findings;
+    if (!findings) throw e;
+    // Revisor de cumplimiento: se muestra qué encontró; para seguir igual hay que escribir un motivo
+    const list = findings.map(f => `• [${f.severity}] ${f.message}${f.match ? ' («' + f.match + '»)' : ''}${f.where ? ' — ' + f.where : ''}`).join('\n');
+    const reason = prompt('El revisor de cumplimiento bloqueó la aprobación:\n\n' + list +
+      '\n\nCorrige el texto o el destino. Si igual quieres aprobar, escribe el motivo (queda registrado):');
+    if (!reason || !reason.trim()) { toast('No se aprobó'); return; }
+    res = await api(`/api/clips/${id}/approve`, {method:'POST', body: JSON.stringify({...body, override_reason: reason})});
+  }
+  const warns = (res.clip?.qc_report?.compliance || []).filter(f => f.severity === 'advertencia');
+  const codes = (res.jobs || []).map(j => j.tracking_code).filter(Boolean).join(', ');
+  toast('Aprobado y programado' + (codes ? ' · código ' + codes : '') + (warns.length ? ' · ' + warns.length + ' advertencia(s)' : ''));
+  if (warns.length) alert('Advertencias del revisor:\n\n' + warns.map(f => '• ' + f.message + (f.match ? ' («' + f.match + '»)' : '')).join('\n'));
+  render();
 }
 async function reject(id) {
   const reason = prompt('Motivo del rechazo (opcional)') ?? null;

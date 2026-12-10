@@ -46,3 +46,31 @@ stories: historias.md                # banco de historias de Nike (lo alimenta l
 editing_manual: manual_edicion.md
 visual_manual: manual_ganchos_y_graficos.md
 publishing_manual: manual_publicacion.md
+
+# Temas de la línea editorial (instructions/linea_editorial.md): meta de mezcla y directores que los cubren.
+# Lo usan el reporte semanal (`reporte`), las fichas del guionista y el analista. Los porcentajes deben
+# coincidir con la tabla de la línea editorial (lo verifica una prueba).
+topics:
+  licitaciones:
+    name: Licitaciones y Compra Ágil
+    share: 35
+    directors: [estrategia]
+    product: licitacion_pro
+  negocios:
+    name: Negocios de barrio
+    share: 25
+    directors: [empresarial, observador]
+    product: cerebro_colectivo
+  remates:
+    name: Remates judiciales
+    share: 15
+    directors: [remates]
+    product: oportunidad_judicial
+  vida:
+    name: Vida y cuerpo
+    share: 15
+    directors: [estilo_vida]
+  ia:
+    name: IA aplicada al negocio
+    share: 10
+    directors: [tecnologia]

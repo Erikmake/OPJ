@@ -62,6 +62,7 @@ class ClipProposal:
     emphasis: list[str] = field(default_factory=list)
     names: list[str] = field(default_factory=list)
     captions: str = ""  # "" = según el estilo; "karaoke" (mayúsculas grandes) o "clean" (minúsculas, 1–2 palabras)
+    card: str = ""  # código de la ficha del guionista que se grabó en este clip (p. ej. «G-20261210-07»)
 
     def segment_ranges(self) -> list[tuple[int, int]]:
         return list(self.ranges) or [(self.first_segment, self.last_segment)]
@@ -331,6 +332,7 @@ class _ClipModel(BaseModel):
     emphasis: list[str] = []  # subtítulos limpios: palabras con marcador amarillo («gratis», «tutorial»)
     names: list[str] = []  # subtítulos limpios: nombres propios en cursiva serif («Claude», «AutoCAD»)
     captions: str = ""  # "" = según el estilo (hablado: karaoke; dinamico y demo: clean); o fuerza "karaoke" / "clean"
+    card: str = ""  # código de la ficha del guionista que se grabó (si la hay)
     hook: str
     topic: str
     hook_type: str
@@ -427,7 +429,7 @@ def _to_plan(p: _PlanModel, provider: str, usage: dict) -> EditorialPlan:
             hook_clip=c.hook_clip.model_dump() if c.hook_clip else None,
             audios=[a.model_dump() for a in c.audios],
             style=c.style, zooms=[z.model_dump() for z in c.zooms], emphasis=list(c.emphasis), names=list(c.names),
-            captions=c.captions,
+            captions=c.captions, card=c.card,
         ))
     director = p.director if p.director in director_names() else "observador"
     return EditorialPlan(director, p.subject, p.central_idea, p.target_audience, p.hook,
