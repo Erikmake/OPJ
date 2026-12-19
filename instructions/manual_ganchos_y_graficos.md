@@ -188,6 +188,17 @@ Si el video lleva una invitación (ver tutorial, enlace, perfil), ciérralo con 
 `text` («enlace en mi perfil») y, si hay, `file` con una miniatura. **Una sola invitación** y alineada con lo que el video entregó. No
 inventes duración ni enlaces.
 
+### 4e. Dirección de arte: qué se muestra y qué se deja fuera
+Antes de escribir el plan en `demo` (y en `dinamico` si llevas varias `image`), decide **tres cosas** y déjalas en `reasoning` en una línea cada una:
+- **Foco:** qué debe mirar quien ve el video en cada momento (un dato, una zona de la captura, una cifra). Una imagen, un foco; si hay dos, el
+  `callout` marca el que se está nombrando.
+- **Tono:** que gráficos, capturas y textos suenen igual que el tema (sobrio para inversiones y empresas, cercano para estilo de vida). El estilo
+  visual lo fija el programa (`theme`): no pidas colores, fuentes ni efectos que no estén en esta lista.
+- **Exclusiones:** lo que **no** debe verse: datos personales de terceros, marcas o logos que la persona no nombró, menús o avisos que distraen, cifras
+  que no dijo. Si una captura trae algo excluido, acótala con `--selector` o elige otra.
+Cada imagen se justifica con una palabra que se dice (`at_word`); lo que no apoya lo dicho, sobra. Si tras **dos intentos** una captura no muestra lo
+que hace falta, no insistas: cambia de enfoque (otra página pública, `dinamico`) y anótalo en `reasoning`.
+
 ## 5. Lo que NO decides tú (lo hace el programa)
 Limpieza de ruido y viento, volumen (−14 LUFS), velocidad (se acelera hasta ~185 palabras por minuto, máx. 1,25×),
 recorte de silencios, encuadre vertical y subtítulos. Cuenta con que el video final dura el material elegido

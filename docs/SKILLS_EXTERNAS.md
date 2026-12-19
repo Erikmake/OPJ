@@ -15,3 +15,16 @@ Dónde quedó: `instructions/manual_ganchos_y_graficos.md` (secciones 1b y 3b), 
 
 Pendiente de comprobar con datos propios (no hay evidencia en este repositorio): que «guardar» o «comentar una palabra»
 rinda más que «link en bio», y las cifras de aumento de retención que citan esos skills.
+
+## Creative Architect y Motion Architect (revisión de diciembre de 2026)
+Plugins públicos de Claude Code (`Hainrixz/creative-architect`, `Hainrixz/motion-architect`, ambos MIT). **No se instaló ninguno**:
+solo se leyeron sus páginas públicas (README, `install.sh`, `plugin.json`, `package.json`, `SKILL.md` de Motion y el agente de Creative). No se
+leyeron los skills de proveedores de Creative ni los scripts `engine/` de Motion. Popularidad y precios no verificados.
+
+| Origen | Qué se tomó | Qué NO se tomó y por qué |
+|---|---|---|
+| Motion Architect | Storyboard aprobado por la persona antes de renderizar (paso 4 de `editar-video`, solo `demo`) | El estudio Remotion (duplica `remotion/`) y `install.sh` (instala con brew, registra un marketplace y crea enlaces fuera del repo) |
+| Creative Architect | Foco, tono y exclusiones por imagen (`manual_ganchos_y_graficos.md`, sección 4e) | Generación con Higgsfield/Magnific/OpenAI: de pago, sube caras y voces a terceros y sus salvaguardas son solo texto del prompt; además cambia la premisa (grabaciones reales) |
+
+Zonas seguras, `counter`, `compare` y `cta` ya existían en nuestros manuales; no se copió nada de eso.
+Si algún día se prueba alguno, será en un entorno desechable, sin credenciales y con red restringida.
