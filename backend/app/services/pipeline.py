@@ -20,16 +20,18 @@ from app.database.models import (
     PromptVersion,
     Recording,
     Script,
+    ScriptCard,
     Transcript,
 )
 from app.services import cost_tracker, media
-from app.services.material import AudioInsert, get_library
 from app.services.clip_selector import validate_proposals
 from app.services.editorial import content_hash, get_editorial, prompt_bundle, trimmed_words
+from app.services.material import AudioInsert, get_library
 from app.services.storage import get_storage
 from app.services.transcription import Segment, get_transcriber
 from app.services.video_editor import render_clip
 from app.services.visual_quality import inspect_video
+
 
 def _word_time(segments, seg: int, word: int) -> float:
     """Segundos del original en que empieza la palabra `word` del segmento `seg` (0 = el inicio del segmento)."""
@@ -182,6 +184,12 @@ def process_recording(db: Session, payload: dict) -> None:
                         editing_style=p.style, status="rendering")
             db.add(clip)
             db.flush()
+            if p.card:
+                card = db.scalar(select(ScriptCard).where(ScriptCard.code == p.card.strip()))
+                if card is not None:
+                    clip.script_card_id, card.status = card.id, "recorded"
+                else:
+                    log.warning("El plan cita la ficha %s, que no está cargada (usa `fichas cargar`)", p.card)
             for platform, copy in p.copy.items():
                 db.add(Script(clip_id=clip.id, platform=platform, title=copy.title[:300], description=copy.description,
                               hashtags=copy.hashtags, spoken_script=cut.text, version=1))

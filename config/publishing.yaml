@@ -16,3 +16,12 @@ retries:
 tiktok:
   # Hasta aprobar la auditoría de TikTok, todo lo publicado por la API queda privado.
   default_privacy_level: SELF_ONLY
+
+# Cumplimiento (ver config/compliance.yaml para las reglas de contenido).
+# Un mismo clip va como máximo a UNA cuenta por plataforma: subir el mismo video en varias cuentas
+# se ve como contenido duplicado y arriesga todas las cuentas. Cada cuenta lleva clips distintos.
+one_account_per_platform_per_clip: true
+# Agrega al final del texto el código de seguimiento («Escríbeme con el código L7K2Q»). Apagado por defecto:
+# el código igual aparece en el aviso y en el panel para usarlo en el comentario fijado o en el CTA.
+tracking_code_in_caption: false
+tracking_code_template: "Escríbeme por WhatsApp con el código {code}"

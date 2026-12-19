@@ -17,7 +17,8 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.database.models import Account, Clip, CreativeRule, MetricSnapshot, Publication, Script
+from app.database.models import Account, Clip, CreativeRule, MetricSnapshot, Publication, Script, ScriptCard
+from app.services.topics import topic_for_director
 
 DAYS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 LABELS = {
@@ -29,6 +30,8 @@ LABELS = {
     "weekday": "Día",
     "platform": "Plataforma",
     "hashtag_count": "Cantidad de hashtags",
+    "topic": "Tema de la línea editorial",
+    "story": "Historia del banco",
 }
 
 
@@ -85,6 +88,7 @@ def build_dataset(db: Session, checkpoint: str = "72h") -> list[dict]:
             script = db.scalar(select(Script).where(Script.clip_id == clip.id, Script.platform == pub.platform)
                                .order_by(Script.version.desc()))
             n_tags = len(script.hashtags or []) if script else 0
+            card = db.get(ScriptCard, clip.script_card_id) if clip.script_card_id else None
             data.append({
                 "publication_id": str(pub.id),
                 "relative": snap.views / med,
@@ -98,6 +102,8 @@ def build_dataset(db: Session, checkpoint: str = "72h") -> list[dict]:
                     "weekday": DAYS[local.weekday()],
                     "platform": pub.platform,
                     "hashtag_count": "0-3" if n_tags <= 3 else "4-6" if n_tags <= 6 else "7+",
+                    "topic": topic_for_director(clip.director),
+                    **({"story": card.story_ref} if card and card.story_ref else {}),
                 },
             })
     return data

@@ -92,6 +92,9 @@ Genera `transcripcion.json` y `para_el_agente.md`. Avísale al usuario cuánto t
   `hook_overlay` (~7 palabras que dicen lo mismo que el gancho hablado) y 3–6 `overlays` (`stat`, `bars`, `list`, `label`, `counter`, `compare`, `image`, `cta`)
   con `at_segment` dentro de los tramos (en `demo` uno cada ~2–4 s, atado a la palabra con `at_word`). Solo cifras que la persona dijo; si la transcripción de una cifra es
   dudosa, no la muestres y avísale al usuario.
+- **Ficha del guionista:** si lo grabado corresponde a una ficha de `trabajo/guiones/` (mismo gancho o mismo tema),
+  pon su código en `"card"` del clip (p. ej. `"card": "G-20261210-07"`). Así el analista sabe qué temas e historias
+  traen vistas y consultas. Si no corresponde a ninguna, déjalo vacío; nunca adivines.
 - **Storyboard (solo estilo `demo`, o gráficos y capturas numerosos):** antes de escribir `plan.json`, escribe
   `trabajo/<nombre>/storyboard.md` con una tabla breve (momento aproximado · frase o segmento · qué se ve · tipo de gráfico o archivo de
   `materiales/` · foco y qué se excluye, según la sección 4e del manual) y **muéstrasela al usuario para que la apruebe o corrija**. No renderices

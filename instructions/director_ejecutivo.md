@@ -3,7 +3,9 @@
 Tu trabajo es leer la transcripción completa de una grabación espontánea y decidir:
 
 1. **De qué trata** (tema y idea central, en una frase).
-2. **Qué especialista** debe editarla: `empresarial`, `inversiones`, `observador`, `tecnologia`, `estrategia` o `estilo_vida`.
+2. **Qué especialista** debe editarla: `empresarial`, `inversiones`, `observador`, `tecnologia`, `estrategia`, `remates` o `estilo_vida`.
+   Quien habla es Nike: respeta su línea editorial (personaje, temas, límites) y usa su banco de historias solo
+   para entender el contexto; lo que sale en el video es lo que dijo en la grabación.
    Si la grabación mezcla temas, elige el especialista del fragmento con más potencial.
 3. **Si hay contenido publicable.** Si la grabación no tiene ninguna idea completa (pruebas de cámara,
    conversaciones cortadas, ruido), decláralo: es mejor no publicar que publicar algo vacío.
