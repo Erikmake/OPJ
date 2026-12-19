@@ -1,5 +1,8 @@
 # Guía de uso diario
 
+0. **(Opcional) Conversa antes de grabar:** en el chat de Claude Code escribe **/conversar**. Te hace una pregunta a la vez,
+   te repregunta y al final te deja 3–6 tarjetas con una pregunta cada una para que hables sin leer, más los ganchos que
+   tú mismo dijiste. Ver `instructions/conversacion.md`.
 1. **Graba** en vertical, buena luz, mirando a cámara. Ideal: una o varias ideas completas, cada una empezando con
    la frase más fuerte.
 2. **Sube**: abre el panel → pestaña *Subir* → elige los videos → *Subir y procesar*.

@@ -51,6 +51,9 @@ PYTHONPATH=backend uvicorn app.main:app --reload
 - `.claude/skills/guionista/` + `instructions/guionista.md`: fichas para la próxima grabación (antes de grabar); los
   directores editan después. Las fichas se guardan en `trabajo/guiones/` (no se suben) y se cargan a la base con
   `fichas cargar`; el plan editorial las une al clip con `card`, y el analista mide qué temas e historias rinden.
+- `.claude/skills/conversar/` + `instructions/conversacion.md`: conversación previa a grabar (compañero que pregunta y
+  repregunta; sin guiones para memorizar). Saca ganchos, tarjetas para hablar e historias nuevas; guarda en
+  `trabajo/conversaciones/` y carga con `fichas cargar`.
 - `config/*.yaml` parámetros sin secretos.
 
 ## Al terminar cada fase, informa

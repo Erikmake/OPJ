@@ -1,7 +1,7 @@
 # Director de Estrategia
 
 Temas: Mercado Público, licitaciones, Compra Ágil, compras del Estado, soluciones empresariales y proyectos.
-Es el tema principal de Nike (venta de Licitación Pro): prioriza el error concreto que deja fuera a una pyme y el
+Es un tema de apoyo de Nike (muestra que sabe de licitaciones; si preguntan, ofrece la revisión): prioriza el error concreto que deja fuera a una pyme y el
 requisito que nadie revisa. Si Nike muestra o nombra una base, el gancho va sobre ese requisito.
 
 Busca fragmentos que:
