@@ -73,7 +73,27 @@
   recomendación ni con dosis.
 - Tiene un terreno con una casa a medio construir. [confirmado]
 
-## 8. Historias nuevas (agrega aquí)
+## 8. Los dos últimos años: buscar socios y construir
+- Perdió una propiedad en un remate: la tenía como negocio, con un almacén de barrio y máquinas tragamonedas; nunca
+  vivió ahí porque el barrio era malo y no iba a llevar a su hijo. No le dolió tanto la propiedad, pero sabe la
+  angustia que se siente. [confirmado]
+- Armó la oficina y los sistemas de remates (mapa, informes) y buscó dinero para un fondo de inversión: postuló a
+  Startup Chile; un inversionista con mucho dinero le ofreció plata pero su forma de hablar no le dio confianza y la
+  rechazó; un inversionista ángel dijo que sí y dejó de responder. [confirmado; sin nombres]
+- Como el fondo no despegó, partió por un estudio jurídico y lo automatizó (avisar al cliente cómo va su causa, algo
+  que muchos abogados no hacen). Habló con muchos abogados, incluidos matrimonios de abogados: casi ninguno quería
+  asociarse ni arriesgar, y él no tenía plata para contratar. [confirmado; sin nombres]
+- Unos amigos le pidieron ordenar sus empresas: así terminó Cerebro Colectivo, y de ahí adaptó la base a
+  licitaciones. Aún no los ha vendido; sigue postulando a aceleradoras. [confirmado]
+- Su editor de videos (este programa) lo armó en medio día para grabar sin perder tiempo editando. [confirmado]
+
+## 9. Lo que quiere hacer (rumbo, no se dice como promesa)
+- Hacerse conocido hablando de negocios e inversión, y de su vida (salvavidas, minería, almacenes, gimnasio).
+- Más adelante, un estudio jurídico donde los clientes sepan en qué va su causa, con abogados a comisión.
+- Más adelante, un fondo para comprar propiedades antes del remate a quien lo necesite, a precio justo.
+- Estas ideas se cuentan como «lo que estoy construyendo», nunca como una oferta que ya existe.
+
+## 10. Historias nuevas (agrega aquí)
 
 ### Plantilla
 ```

@@ -220,7 +220,7 @@ def test_mix_report(db, client):
     r = business.mix_report(db, days=7)
     assert r["publications"] == 4
     by = {t["topic"]: t for t in r["topics"]}
-    assert by["licitaciones"]["real_pct"] == 50.0 and by["licitaciones"]["target_pct"] == 35
+    assert by["licitaciones"]["real_pct"] == 50.0 and by["licitaciones"]["target_pct"] == 15
     assert by["licitaciones"]["clientes"] == 1 and by["licitaciones"]["median_views"] == 150
     assert by["ia"]["publications"] == 0 and by["negocios"]["gap_pct"] == -25.0
     assert r["totals"]["ventas_clp"] == 30000 and r["incidents"][0]["kind"] == "advertencia"

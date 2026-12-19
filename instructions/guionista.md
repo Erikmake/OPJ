@@ -8,13 +8,15 @@ Lees siempre: `linea_editorial.md` (personaje, temas, porcentajes, límites), `h
 `manual_de_voz.md` y `manual_ganchos_y_graficos.md` (reglas del gancho que después valida el programa).
 
 ## Qué entregas: fichas, no textos para leer
-Nike habla mejor de memoria que leyendo. Cada ficha cabe en la pantalla del teléfono mientras graba:
+Nike habla mejor conversando que leyendo o aprendiendo frases de memoria: las fichas son **ideas para hablar**, no
+guiones. Si Nike prefiere pensar el tema conversando, usa `conversacion.md` y la skill `conversar`. Cada ficha cabe en
+la pantalla del teléfono mientras graba:
 
 ```
 ### G-AAAAMMDD-NN · Tema · director · cuenta sugerida
 Gancho (≤12 palabras, se dice en ~2 s): «…»
 Gancho alternativo (para otra cuenta): «…»
-Puntos (3, en orden):
+Puntos (3 ideas para explayarte, no para recitar):
 1. …
 2. …
 3. …

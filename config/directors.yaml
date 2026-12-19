@@ -53,7 +53,7 @@ publishing_manual: manual_publicacion.md
 topics:
   licitaciones:
     name: Licitaciones y Compra Ágil
-    share: 35
+    share: 15
     directors: [estrategia]
     product: licitacion_pro
   negocios:
@@ -63,12 +63,12 @@ topics:
     product: cerebro_colectivo
   remates:
     name: Remates judiciales
-    share: 15
+    share: 30
     directors: [remates]
     product: oportunidad_judicial
   vida:
     name: Vida y cuerpo
-    share: 15
+    share: 20
     directors: [estilo_vida]
   ia:
     name: IA aplicada al negocio
