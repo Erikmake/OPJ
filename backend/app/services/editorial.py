@@ -464,9 +464,29 @@ class ClaudeEditorial:
         self.effort = effort
 
     def plan(self, segments: list[Segment], duration: float) -> EditorialPlan:
+        """El plan pasa por las mismas reglas que el del chat. Si no las cumple, se pide una corrección (una sola vez)."""
+        base = format_segments(segments, duration) + (
+            "\n\nNo hay materiales subidos: no uses `audios`, gráficos de tipo `image` ni el estilo `demo`.")
+        user, usage = base, {"input_tokens": 0, "output_tokens": 0}
+        for attempt in (1, 2):
+            response = self._ask(user)
+            usage = {"model": response.model, "input_tokens": usage["input_tokens"] + response.usage.input_tokens,
+                     "output_tokens": usage["output_tokens"] + response.usage.output_tokens}
+            p: _PlanModel = response.parsed_output
+            try:
+                validate_clip_models(p.clips, len(segments), segments)
+                validate_corrections(p.corrections, segments)
+                return _to_plan(p, self.name, usage)
+            except PlanFileError as exc:
+                if attempt == 2:
+                    raise RuntimeError(f"El plan de Claude no cumple las reglas de edición: {exc}") from exc
+                user = (f"{base}\n\n# Tu plan anterior\n{p.model_dump_json()}\n\n# Error que hay que corregir\n{exc}\n\n"
+                        "Devuelve el plan completo corregido.")
+        raise AssertionError("inalcanzable")
+
+    def _ask(self, user: str):
         import anthropic
 
-        user = format_segments(segments, duration)
         try:
             response = self.client.beta.messages.parse(
                 model=self.model,
@@ -487,10 +507,7 @@ class ClaudeEditorial:
 
         if response.stop_reason == "refusal":
             raise RuntimeError("El modelo rechazó la solicitud; revisar la grabación manualmente")
-        p: _PlanModel = response.parsed_output
-        usage = {"model": response.model, "input_tokens": response.usage.input_tokens,
-                 "output_tokens": response.usage.output_tokens}
-        return _to_plan(p, self.name, usage)
+        return response
 
 
 # ----------------------------------------------------------------------------- agente (chat de Claude Code)

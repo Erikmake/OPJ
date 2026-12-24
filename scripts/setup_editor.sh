@@ -56,22 +56,7 @@ done_step
 
 # 3. Modelo de reducción de ruido para voz (RNNoise, ~300 KB). Sin él se usa solo el filtro FFT (menos eficaz).
 step "Modelo de limpieza de ruido (RNNoise)"
-RNN="models/rnnoise-sh.rnnn"
-RNN_SHA="70bb6685eb0c2a1d18e2918dca3fbfbd39317010b1802eb1b6ea73a92f3fdec0"
-RNN_URL="https://raw.githubusercontent.com/GregorR/rnnoise-models/master/somnolent-hogwash-2018-09-01/sh.rnnn"
-if ! echo "$RNN_SHA  $RNN" | sha256sum --check --status 2>/dev/null; then
-  mkdir -p models
-  rm -f "$RNN"
-  for attempt in 1 2 3; do
-    if curl -fsSL -m 60 -o "$RNN.tmp" "$RNN_URL" && echo "$RNN_SHA  $RNN.tmp" | sha256sum --check --status; then
-      mv "$RNN.tmp" "$RNN"
-      break
-    fi
-    rm -f "$RNN.tmp"
-    sleep $((attempt * 2))
-  done
-  [ -f "$RNN" ] || warn "No se pudo descargar el modelo de ruido; se usará solo afftdn (limpieza más débil)"
-fi
+bash scripts/fetch_rnnoise.sh || warn "No se pudo descargar el modelo de ruido; se usará solo afftdn (limpieza más débil)"
 done_step
 
 # 4. Modelo de transcripción: se descarga ahora para no esperar en la primera transcripción

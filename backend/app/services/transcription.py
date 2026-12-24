@@ -178,6 +178,13 @@ def make_transcriber() -> Transcriber:
     return FakeTranscriber()
 
 
+def release_transcriber() -> None:
+    """Suelta el modelo de Whisper de la memoria; se vuelve a cargar solo cuando haga falta."""
+    global _transcriber
+    if isinstance(_transcriber, FasterWhisperTranscriber):
+        _transcriber = None
+
+
 def get_transcriber() -> Transcriber:
     global _transcriber
     if _transcriber is None:

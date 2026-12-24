@@ -1,5 +1,5 @@
-"""Capa de gráficos y subtítulos con Remotion: dibuja el gancho, los subtítulos y los gráficos como un video
-transparente (VP9 con canal alfa) que FFmpeg pega sobre el video editado.
+"""Capa de gráficos y subtítulos con Remotion: dibuja el gancho, los subtítulos y los gráficos como cuadros PNG
+transparentes que FFmpeg pega sobre el video editado.
 
 Remotion vive en `remotion/` (React + Chromium). Es opcional: si falta Node o las dependencias, `available()` es
 falso y el programa usa los subtítulos y gráficos ASS de siempre (`overlays.py`, `captions.py`).
@@ -57,18 +57,23 @@ def build_props(scene: dict, words: list, total: float, cfg: dict, plan=None, em
     }
 
 
-def render_layer(scene: dict, words: list, total: float, out_path: Path, cfg: dict, timeout: int = 3600, plan=None,
+def render_layer(scene: dict, words: list, total: float, out_dir: Path, cfg: dict, timeout: int = 3600, plan=None,
                  emphasis: list[str] | None = None, names: list[str] | None = None) -> Path:
-    """Renderiza la capa transparente en `out_path` (.webm). Lanza RemotionError si algo falla."""
-    out_path = Path(out_path)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    props_path = out_path.with_suffix(".props.json")
+    """Dibuja la capa en `out_dir` y devuelve el patrón de los cuadros para FFmpeg (`…/%06d.png`).
+    Lanza RemotionError si algo falla."""
+    out_dir = Path(out_dir)
+    shutil.rmtree(out_dir, ignore_errors=True)
+    out_dir.mkdir(parents=True)
+    props_path = out_dir.with_suffix(".props.json")
     props_path.write_text(json.dumps(build_props(scene, words, total, cfg, plan, emphasis, names), ensure_ascii=False), encoding="utf-8")
     try:
-        proc = subprocess.run(["node", "render.mjs", str(props_path.resolve()), str(out_path.resolve())],
+        proc = subprocess.run(["node", "render.mjs", str(props_path.resolve()), str(out_dir.resolve())],
                               cwd=REMOTION_DIR, capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise RemotionError(f"No se pudo ejecutar Remotion: {exc}") from exc
-    if proc.returncode != 0 or not out_path.exists():
+    frames = sorted(out_dir.glob("element-*.png"), key=lambda p: int(p.stem.split("-")[1]))
+    if proc.returncode != 0 or not frames:
         raise RemotionError((proc.stderr or proc.stdout or "sin salida")[-800:])
-    return out_path
+    for i, frame in enumerate(frames):  # numeración fija: Remotion cambia la cantidad de ceros según el largo
+        frame.rename(out_dir / f"{i:06d}.png")
+    return out_dir / "%06d.png"

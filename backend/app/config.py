@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -64,6 +65,17 @@ class Settings(BaseSettings):
     meta_app_secret: str | None = None
 
     timezone: str = "America/Santiago"
+
+    @model_validator(mode="after")
+    def _no_example_secrets_in_production(self) -> Settings:
+        """En producción no se arranca con las claves de ejemplo: están publicadas en el repositorio."""
+        if self.environment == "production":
+            weak = [name.upper() for name in ("api_admin_token", "url_signing_secret")
+                    if len(v := getattr(self, name).strip()) < 16 or v.startswith(("dev-", "cambia-esto"))]
+            if weak:
+                raise ValueError(f"Define {' y '.join(weak)} con textos aleatorios de al menos 16 caracteres "
+                                 "(p. ej. `openssl rand -hex 32`)")
+        return self
 
 
 @lru_cache

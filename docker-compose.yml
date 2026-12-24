@@ -20,7 +20,7 @@ services:
     depends_on: [db]
 
   worker:
-    build: .
+    build: {context: ., dockerfile: Dockerfile.worker}
     command: ["python", "-m", "app.cli", "worker"]
     env_file: .env
     environment:

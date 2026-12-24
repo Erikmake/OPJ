@@ -186,6 +186,22 @@ def test_hook_from_the_end_does_not_fill_memory(tmp_path):
     assert int(out.stdout.split()[-1]) < 1200, "MB: el gancho lejano no debe acumular cuadros"
 
 
+def test_voice_filters_run_apart_from_the_image(plain, tmp_path, monkeypatch):
+    """Juntos, FFmpeg acumulaba la capa de gráficos en memoria y el trabajador de 2 GB moría."""
+    src, graphs, run = tmp_path / "s.mov", [], media.run
+    _make(src, 6)
+
+    def spy(cmd, *a, **k):
+        if "-filter_complex" in cmd:
+            graphs.append((cmd[cmd.index("-filter_complex") + 1], cmd))
+        return run(cmd, *a, **k)
+
+    monkeypatch.setattr(media, "run", spy)
+    render_clip(src, media.probe(src), 0, 6, [], tmp_path / "w", "c")
+    (voice, _), (final, cmd) = graphs
+    assert "loudnorm" in voice and "loudnorm" not in final and "libx264" in cmd
+
+
 def test_hdr_becomes_standard_colour(plain, tmp_path):
     src = tmp_path / "h.mov"
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=gray:s=270x480:r=30:d=6", "-f", "lavfi", "-i", "sine=300:d=6",

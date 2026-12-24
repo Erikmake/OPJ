@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import logging
 import random
+import shutil
 import subprocess
 import time
 from dataclasses import dataclass, field
@@ -230,7 +231,7 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
             # motor nuevo: subtítulos, gancho y gráficos animados como un video transparente
             try:
                 scene = build_overlay_scene(shown_hook, timed, cfg, final_total, hook_secs, cards=cards, demo=splan.demo)
-                layer_path = remotion_layer.render_layer(scene, words, final_total, workdir / f"{name}_capa.webm", cfg,
+                layer_path = remotion_layer.render_layer(scene, words, final_total, workdir / f"{name}_capa", cfg,
                                                          plan=splan, emphasis=emphasis, names=names)
                 drawn = len(scene["items"]) + len(scene["cards"]) + (1 if scene["hook"] else 0)
             except remotion_layer.RemotionError as exc:
@@ -271,6 +272,7 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
             pc["i_idx"] = n_in
             inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{pc['len']:.3f}", "-i", str(pc["ins"].image)]
             n_in += 1
+    src_inputs = list(inputs)  # lo que necesita la voz, sin imágenes ni capa de gráficos
     vfit = (f"crop={crop.w}:{crop.h}:{crop.x}:{crop.y},scale={fw}:{fh}:flags=lanczos{media.sdr_filter(probe)},"
             "setsar=1,format=yuv420p")
     if splan.demo:  # la cara va en un marco sobre un fondo liso; Remotion redondea las esquinas
@@ -300,25 +302,21 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
                 subs.append(f"[a{j}_{m}]")
             join = f"{''.join(subs)}concat=n={len(subs)}:v=0:a=1," if len(subs) > 1 else subs[0]
             a_parts.append(f"{join}{exact_audio(pc)}[a{j}]")
-            labels.append(f"[v{j}][a{j}]")
+            labels.append(f"[v{j}]")
             a_labels.append(f"[a{j}]")
             continue
         ra, rb, si = pc["a"] - pc["t_in"], pc["b"] - pc["t_in"], pc["src_idx"]
         parts.append(f"[{si}:v]trim=start={ra:.4f}:end={rb:.4f},setpts=PTS-{ra:.4f}/TB,fps={fps}:start_time=0,"
                      f"tpad=stop_mode=clone:stop_duration=0.5,trim=end_frame={pc['n']},{vfit}[v{j}]")
+        labels.append(f"[v{j}]")
         if has_audio:
             a_parts.append(f"[{si}:a]atrim=start={ra:.4f}:end={rb:.4f},asetpts=PTS-STARTPTS,{afit},{exact_audio(pc)}[a{j}]")
-            labels.append(f"[v{j}][a{j}]")
             a_labels.append(f"[a{j}]")
-        else:
-            labels.append(f"[v{j}]")
     n = len(pieces)
+    parts.append(f"{''.join(labels)}concat=n={n}:v=1:a=0[vc0]")
     if has_audio:
-        parts += a_parts  # los tramos de audio se arman una sola vez y alimentan el video y la medición
-        parts.append(f"{''.join(labels)}concat=n={n}:v=1:a=1[vc0][ac]")
         a_parts.append(f"{''.join(a_labels)}concat=n={n}:v=0:a=1[ac]")
     else:
-        parts.append(f"{''.join(labels)}concat=n={n}:v=1:a=0[vc0]")
         inputs += ["-f", "lavfi", "-t", f"{final_total:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
         parts.append(f"[{n_in}:a]anull[ac]")
         n_in += 1
@@ -344,8 +342,8 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
         parts.append(chain)
         parts.append(f"[{last}][img{k}]overlay={px}:{py}:eof_action=pass:enable='between(t,{w_start:.3f},{w_end:.3f})'[vi{k}]")
         last = f"vi{k}"
-    if layer_path is not None:  # el decodificador libvpx-vp9 conserva la transparencia (el nativo la pierde)
-        inputs += ["-c:v", "libvpx-vp9", "-i", str(layer_path)]
+    if layer_path is not None:
+        inputs += ["-framerate", str(fps), "-start_number", "0", "-i", str(layer_path)]
         parts.append(f"[{last}][{n_in}:v]overlay=format=auto:eof_action=pass[vfull]")
         n_in += 1
     else:
@@ -361,7 +359,7 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
         if cfg.get("audio", {}).get("enabled", True):
             def measure(c: dict) -> dict | None:
                 graph = ";".join(a_parts + [f"[ac]{audio_enhance.voice_chain(c, speed, None, final_limit=False)}[m]"])
-                proc = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", *inputs, "-filter_complex", graph,
+                proc = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", *src_inputs, "-filter_complex", graph,
                                        "-map", "[m]", "-f", "null", "-"], capture_output=True, text=True, timeout=1800)
                 return audio_enhance.parse_loudnorm_json(proc.stderr)
 
@@ -376,7 +374,15 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
                     acfg, measured, denoise = plain, again, "ninguna (la limpieza borraba la señal)"
             loudness = {"measured_input_lufs": float(measured["input_i"]) if measured else None,
                         "target_lufs": out_cfg.get("loudness_target_lufs", -14), "denoise": denoise}
-        parts.append(f"[ac]{audio_enhance.voice_chain(acfg, speed, measured)}[voice]")
+        # La voz se procesa aparte y se une al final: sus filtros miran varios segundos adelante y, en un solo paso,
+        # FFmpeg acumulaba mientras tanto los cuadros de la capa de gráficos (2,2 GB; así, 0,8 GB).
+        voice = workdir / f"{name}_voz.wav"
+        graph = ";".join(a_parts + [f"[ac]{audio_enhance.voice_chain(acfg, speed, measured)}[voice]"])
+        media.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", *src_inputs, "-filter_complex", graph,
+                   "-map", "[voice]", "-c:a", "pcm_s16le", str(voice)], timeout=1800)
+        inputs += ["-i", str(voice)]
+        parts.append(f"[{n_in}:a]anull[voice]")
+        n_in += 1
     else:
         parts.append("[ac]anull[voice]")
     music = _music_track(cfg.get("music", {}))
@@ -401,6 +407,9 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
         "-t", f"{final_total:.3f}", "-movflags", "+faststart", "-map_metadata", "-1", str(output),
     ]
     media.run(cmd, timeout=3600)
+
+    if layer_path is not None:
+        shutil.rmtree(layer_path.parent, ignore_errors=True)  # cuadros que ya no se usan
 
     thumb = workdir / f"{name}.jpg"
     media.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{min(1.0, final_total / 2):.2f}", "-i", str(output),
