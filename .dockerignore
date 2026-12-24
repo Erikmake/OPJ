@@ -9,3 +9,4 @@ trabajo
 salida
 models/*.rnnn
 models/hf
+models/voz-*

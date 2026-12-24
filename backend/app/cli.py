@@ -89,7 +89,9 @@ def _export(db, rid, outdir: Path) -> list[str]:
         lines.append(f"Original {where} s{extra} · gancho hablado: «{c.hook}»")
         for a in qc.get("audios") or []:
             pos = "abre el video" if a["antes_del_tramo"] is None else f"antes del tramo {a['antes_del_tramo'] + 1}"
-            lines.append(f"Audio aparte `{a['file']}` ({a['seconds']} s, {pos}): «{a['text']}»")
+            lines.append(f"{'**Voz clonada con IA**' if a.get('voz_ia') else 'Audio aparte'} `{a['file']}` ({a['seconds']} s, {pos}): «{a['text']}»")
+        if any(a.get("voz_ia") for a in qc.get("audios") or []):
+            lines.append("\n> ⚠ **Antes de publicar, activa la etiqueta de contenido generado con IA** (TikTok e Instagram).\n")
         hc = qc.get("hook_clip")
         if hc:
             lines.append(f"Gancho hablado ({hc['seconds']} s, sacado de {hc['from']} s del original): «{hc['text']}»")
@@ -179,6 +181,23 @@ def cmd_process(files: list[str], transcript: str | None = None, plan: str | Non
     return 0
 
 
+def cmd_voice(args) -> int:
+    """Voz clonada de la propia persona, como un audio más de `materiales/`."""
+    from app.services import voice_clone
+
+    if not args.autorizado:
+        print("Falta --autorizado: úsalo solo si la persona confirmó que la voz es suya y aprobó este texto", file=sys.stderr)
+        return 1
+    try:
+        segments = transcription.SavedTranscriber(args.transcript).result.segments
+        print(json.dumps(voice_clone.generate(args.texto, Path(args.video), segments, *args.muestra, Path(args.out)),
+                         ensure_ascii=False, indent=2))
+    except (voice_clone.VoiceError, media.MediaError, OSError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def cmd_capture(url: str, out: str, extra: list[str]) -> int:
     """Captura de una página pública para usarla como material del estilo demo (ver scripts/capture.mjs)."""
     import subprocess
@@ -236,6 +255,9 @@ def cmd_doctor() -> int:
     ).returncode == 0
     add("Playwright (capturas de páginas para el estilo demo)", node_has_playwright, False,
         "opcional: `npm i -g playwright`; sin él no se pueden sacar capturas con `capture` (sí usar imágenes subidas)")
+    from app.services import voice_clone
+
+    add("voz clonada (opcional)", voice_clone.available(), False, "solo si se va a usar: bash scripts/setup_voz.sh (~6 GB)")
     width = max(len(r[0]) for r in rows)
     failed_critical = False
     for name, ok, critical, detail in rows:
@@ -395,6 +417,14 @@ def main(argv: list[str] | None = None) -> int:
     cp.add_argument("--wait", type=int, default=1500, help="milisegundos de espera antes de capturar")
     cp.add_argument("--scroll", type=int, default=0, help="píxeles que baja la página antes de capturar")
     cp.add_argument("--dark", action="store_true", help="pide la versión oscura de la página")
+    vz = sub.add_parser("voz", help="dice una frase corta con la voz clonada de la persona (queda como audio aparte)")
+    vz.add_argument("texto", help="texto exacto aprobado por la persona; los números, con palabras")
+    vz.add_argument("--video", required=True, help="grabación de donde sale la muestra de voz")
+    vz.add_argument("--transcript", required=True, help="transcripcion.json de esa grabación")
+    vz.add_argument("--muestra", type=int, nargs=2, required=True, metavar=("PRIMERO", "ÚLTIMO"),
+                    help="segmentos bien transcritos y sin ruido que sumen 5–20 s")
+    vz.add_argument("--out", required=True, help="p. ej. trabajo/<nombre>/materiales/voz-1.wav")
+    vz.add_argument("--autorizado", action="store_true", help="la persona confirmó que es su voz y aprobó el texto")
     rp = sub.add_parser("reporte", help="mezcla de temas publicada vs meta, consultas y ventas por tema")
     rp.add_argument("--dias", type=int, default=7)
     rp.add_argument("--json", action="store_true")
@@ -446,6 +476,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_seed_demo()
     elif args.cmd == "doctor":
         return cmd_doctor()
+    elif args.cmd == "voz":
+        return cmd_voice(args)
     elif args.cmd == "capture":
         extra = ["--width", str(args.width), "--height", str(args.height), "--scale", str(args.scale),
                  "--wait", str(args.wait), "--scroll", str(args.scroll)]

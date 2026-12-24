@@ -125,6 +125,8 @@ def _auto_approve(db: Session, rec: Recording) -> None:
     if not auto:
         return
     for clip in db.scalars(select(Clip).where(Clip.recording_id == rec.id, Clip.status == "pending_review")):
+        if any(a.get("voz_ia") for a in (clip.qc_report or {}).get("audios") or []):
+            continue  # la etiqueta de IA la activa una persona al publicar
         approve_clip(db, clip, [a.id for a in auto])
 
 
@@ -273,7 +275,8 @@ def _process(db: Session, rec: Recording, storage, workdir: Path) -> None:
                 if cut.inserts:
                     report["audios"] = [{"file": i["file"], "antes_del_tramo": i["before_range"],
                                          "seconds": round(library.audios[i["file"]].duration, 1),
-                                         "text": library.audios[i["file"]].text} for i in cut.inserts]
+                                         "text": library.audios[i["file"]].text,
+                                         "voz_ia": library.audios[i["file"]].synthetic} for i in cut.inserts]
                 if cut.opener:
                     report["hook_clip"] = {"segment": cut.opener_segment, "seconds": round(cut.opener[1] - cut.opener[0], 1),
                                            "from": round(cut.opener[0], 1),

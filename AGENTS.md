@@ -43,6 +43,8 @@ PYTHONPATH=backend uvicorn app.main:app --reload
   (`topics` en `config/directors.yaml`). Comandos: `reporte`, `consulta`, `fichas`, `incidente`.
 - `backend/app/services/voice_activity.py` pausas y límites reales de cada palabra (corrige a Whisper); `glossary.py` +
   `config/glosario.yaml` vocabulario y errores de transcripción; `process --borrador` da una vista previa rápida.
+- `backend/app/services/voice_clone.py` + comando `voz`: voz clonada de la propia persona (Qwen3-TTS en `models/voz-env`, opcional). Solo con su
+  autorización y texto aprobado; el archivo queda marcado y `compliance.py` avisa que hay que etiquetar el clip como IA.
 - `backend/app/integrations/` plataformas (simulada, TikTok, Instagram).
 - `backend/app/services/styles.py` estilos de video que elige el director (`hablado`, `dinamico`, `demo`); `scripts/capture.mjs`
   (comando `capture`) saca capturas de páginas públicas como material del estilo `demo`.

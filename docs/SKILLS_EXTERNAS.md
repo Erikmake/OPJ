@@ -28,3 +28,14 @@ leyeron los skills de proveedores de Creative ni los scripts `engine/` de Motion
 
 Zonas seguras, `counter`, `compare` y `cta` ya existían en nuestros manuales; no se copió nada de eso.
 Si algún día se prueba alguno, será en un entorno desechable, sin credenciales y con red restringida.
+
+## Voz y animación (revisión de diciembre de 2026)
+Se leyeron los README oficiales. No se instaló ningún skill.
+
+| Origen | Decisión |
+|---|---|
+| `QwenLM/Qwen3-TTS` (Apache 2.0) | **Se integró** el modelo como comando `voz`: local, en español, clona con unos segundos de audio |
+| `elevenlabs/skills` | No: de pago y la voz se sube a un tercero. Alternativa si la calidad local no alcanza |
+| `resemble-ai/chatterbox` (MIT) | No: sin mantenimiento desde agosto de 2026 |
+| `remotion-dev/skills` (oficial) | Pendiente: guía para agregar animaciones a `remotion/` |
+| `heygen-com/hyperframes` (Apache 2.0) | No: haría lo mismo que Remotion |

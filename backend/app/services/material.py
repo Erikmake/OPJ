@@ -11,6 +11,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from app.services import voice_clone
 from app.services.transcription import Segment, make_transcriber
 
 AUDIO_EXT = {".m4a", ".mp3", ".wav", ".aac", ".ogg", ".opus", ".flac", ".mp4", ".mov", ".webm", ".3gp", ".amr"}
@@ -24,6 +25,7 @@ class AudioClip:
     path: Path
     duration: float
     segments: list[Segment] = field(default_factory=list)
+    synthetic: bool = False  # voz clonada con IA (ver voice_clone.py)
 
     @property
     def text(self) -> str:
@@ -56,7 +58,7 @@ class MaterialLibrary:
         if not self.audios and not self.images:
             return ""
         for a in self.audios.values():
-            lines.append(f"- Audio `{a.name}` ({a.duration:.1f} s): «{a.text}»")
+            lines.append(f"- Audio `{a.name}` ({a.duration:.1f} s{', voz clonada con IA' if a.synthetic else ''}): «{a.text}»")
         for name, path in self.images.items():
             lines.append(f"- Imagen `{name}`" + (f" ({image_size(path)})" if path else ""))
         lines += ["", "Los audios van en el campo `audios` del clip y las imágenes como `overlays` de tipo `image` (ver el "
@@ -118,7 +120,10 @@ def load_library(folder: str | Path, *, transcribe: bool = True) -> MaterialLibr
                 changed = True
             else:
                 segs = []
-            lib.audios[path.name] = AudioClip(path.name, path, dur, segs)
+            approved = voice_clone.synthetic_text(path)
+            if approved:
+                segs = voice_clone.with_approved_text(segs, approved)
+            lib.audios[path.name] = AudioClip(path.name, path, dur, segs, synthetic=approved is not None)
     if changed:
         cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
     return lib

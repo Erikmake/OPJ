@@ -38,6 +38,21 @@ archivo por frase (nombre sugerido: `gancho.m4a`, `parte1.m4a`…), el texto exa
 se verá (imagen o tarjeta). El gancho: afirmación completa de 1–6 s (ideal ~2–3 s), sin «ya que», «entonces», saludos ni dudas.
 Solo cifras y hechos que la persona confirmó; no inventes datos. Pídele grabar en un lugar cerrado, una frase por audio, sin correcciones.
 
+## 2b-bis. Voz clonada de la persona (opcional, solo si la pide o la acepta)
+Para rehacer una frase mal dicha o narrar capturas sin volver a grabar. Reglas:
+- **Solo la voz de la propia persona**, si confirmó que es suya. Nunca la de terceros, aunque salgan en el video.
+- **Muéstrale el texto exacto y espera su aprobación** antes de generar. Solo hechos y cifras que ella dijo o confirmó.
+- Frases sueltas (máx. 240 caracteres). El cuerpo del video sigue siendo la grabación real; el gancho, si se puede, también.
+- El audio va en `audios` como cualquier otro (paso 4): suena con tarjeta o imagen, nunca sobre la cara.
+```bash
+bash scripts/setup_voz.sh      # solo la primera vez en la sesión: ~6 GB
+python -m app.cli voz "Texto aprobado, con los números en palabras." --video <video> --transcript trabajo/<nombre>/transcripcion.json \
+  --muestra 15 16 --out trabajo/<nombre>/materiales/voz-1.wav --autorizado
+```
+`--muestra`: segmentos seguidos, bien transcritos y con poco ruido, que sumen 5–20 s. El programa transcribe el resultado y reintenta si no
+dice lo pedido; `heard` muestra lo que se oye. Envíale el audio para que lo escuche antes de editar. El clip queda con el aviso `voz_ia`:
+**recuérdale activar la etiqueta de contenido generado con IA** al publicar.
+
 ## 2c. Capturas de pantalla (estilo `demo`)
 Si el video habla de algo que se puede **mostrar** (una herramienta, un sitio, una plataforma, un mapa, un documento), el estilo `demo`
 pone un escenario con capturas arriba y la cara en un marco abajo. **Las capturas las consigues tú**, no se las pides a la persona

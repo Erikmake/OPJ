@@ -1,0 +1,7 @@
+# Voz clonada (opcional). Va en un entorno aparte (models/voz-env): fija versiones que chocarían con las del editor.
+--extra-index-url https://download.pytorch.org/whl/cpu
+qwen-tts==0.1.1
+soundfile==0.14.0
+torch==2.16.0+cpu
+torchaudio==2.11.1+cpu
+transformers==4.57.3
