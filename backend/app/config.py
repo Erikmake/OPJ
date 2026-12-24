@@ -102,6 +102,11 @@ def glossary_config() -> dict[str, Any]:
 
 
 @lru_cache
+def map_config() -> dict[str, Any]:
+    return _load_yaml("mapa.yaml")
+
+
+@lru_cache
 def retention_config() -> dict[str, Any]:
     return _load_yaml("retention.yaml")
 

@@ -23,7 +23,7 @@ from app.database.models import (
     ScriptCard,
     Transcript,
 )
-from app.services import cost_tracker, media
+from app.services import cost_tracker, media, voice_clone
 from app.services.clip_selector import validate_proposals
 from app.services.editorial import content_hash, get_editorial, prompt_bundle, trimmed_words
 from app.services.glossary import apply_corrections
@@ -80,7 +80,7 @@ def screen_texts(items: list[dict]) -> list[str]:
                      if isinstance(v.get(k), (str, int, float)) and str(v[k]).strip()]
             if parts:
                 out.append(" ".join(parts))
-            for k in ("items", "bars", "left", "right"):
+            for k in ("items", "bars", "left", "right", "points", "places", "scenes"):
                 walk(v.get(k))
         elif isinstance(v, list):
             for x in v:
@@ -125,6 +125,8 @@ def _auto_approve(db: Session, rec: Recording) -> None:
     if not auto:
         return
     for clip in db.scalars(select(Clip).where(Clip.recording_id == rec.id, Clip.status == "pending_review")):
+        if voice_clone.in_report(clip.qc_report):
+            continue  # la etiqueta de IA la activa una persona al publicar
         approve_clip(db, clip, [a.id for a in auto])
 
 
@@ -216,6 +218,8 @@ def _process(db: Session, rec: Recording, storage, workdir: Path) -> None:
     # Lo que se lee: transcripción corregida por el plan (los tiempos y la numeración siguen siendo los originales)
     shown = apply_corrections(segments, plan.corrections)
     for cut in cuts:
+        if cut.proposal.voice_only:
+            continue  # lo que se oye son los audios
         said = [w.word for i in cut.segment_indices() for w in shown[i].words
                 if any(a <= (w.start + w.end) / 2 <= b for a, b in cut.spans)]
         cut.text = " ".join(said) or cut.text
@@ -256,7 +260,7 @@ def _process(db: Session, rec: Recording, storage, workdir: Path) -> None:
                                   if o.get("type") in ("image", "cta") and library and o.get("file") in library.images else {})}
                               for o in p.overlays
                               if 0 <= o.get("at_segment", -1) < len(segments)],
-                    style=p.style, captions_mode=p.captions or None, emphasis=p.emphasis, names=p.names,
+                    voice_only=p.voice_only, style=p.style, captions_mode=p.captions or None, emphasis=p.emphasis, names=p.names,
                     zooms=[{**z, "at": _word_time(segments, z["at_segment"], z.get("at_word", 0))}
                            for z in p.zooms if 0 <= z.get("at_segment", -1) < len(segments)])
                 cost_tracker.compute_seconds(db, "render", result.cpu_seconds, recording_id=rec.id, clip_id=clip.id)
@@ -273,7 +277,8 @@ def _process(db: Session, rec: Recording, storage, workdir: Path) -> None:
                 if cut.inserts:
                     report["audios"] = [{"file": i["file"], "antes_del_tramo": i["before_range"],
                                          "seconds": round(library.audios[i["file"]].duration, 1),
-                                         "text": library.audios[i["file"]].text} for i in cut.inserts]
+                                         "text": library.audios[i["file"]].text,
+                                         "voz_ia": library.audios[i["file"]].synthetic} for i in cut.inserts]
                 if cut.opener:
                     report["hook_clip"] = {"segment": cut.opener_segment, "seconds": round(cut.opener[1] - cut.opener[0], 1),
                                            "from": round(cut.opener[0], 1),
@@ -283,6 +288,8 @@ def _process(db: Session, rec: Recording, storage, workdir: Path) -> None:
                 report["overlays"] = [o.get("type") for o in p.overlays]
                 report["screen_texts"] = screen_texts([*p.overlays, *((i["card"] or {}) for i in cut.inserts)])
                 report["style"] = p.style
+                report["voice_only"] = p.voice_only
+                report["voz_ia"] = voice_clone.synthetic_text(src) is not None  # grabación doblada
                 report["zooms"] = len(p.zooms)
             clip.duration = result.duration
             clip.qc_report = report

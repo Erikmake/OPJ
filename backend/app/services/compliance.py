@@ -2,7 +2,7 @@
 
 Tres controles:
 1. Contenido: reglas de palabras de config/compliance.yaml sobre lo que se dice en el video (texto y gancho), sus gráficos
-   y sobre los textos de publicación de cada plataforma.
+   y sobre los textos de publicación de cada plataforma. Avisa si hay voz clonada con IA.
 2. Duplicados: un mismo clip va a una sola cuenta por plataforma (config/publishing.yaml).
 3. Estado de la cuenta: incidentes anotados (suspensión, restricción, videos bajados).
 
@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.config import compliance_config, publishing_config, video_config
 from app.database.models import Account, AccountIncident, Clip, PublishingJob, Script
+from app.services import voice_clone
 
 BLOCK, WARN = "bloqueo", "advertencia"
 INCIDENT_KINDS = ("advertencia", "video_bajado", "restriccion", "suspension", "alcance_bajo")
@@ -80,6 +81,9 @@ def check_content(db: Session, clip: Clip, platforms: set[str] | None = None) ->
     for platform, s in _latest_scripts(db, clip.id, platforms).items():
         caption = "\n".join([s.title or "", s.description or "", " ".join(s.hashtags or [])])
         findings += check_text(caption, f"texto de {platform}")
+    if voice_clone.in_report(clip.qc_report):
+        findings.append(Finding("voz_ia", WARN, "Tiene voz clonada con IA: al publicar, activa la etiqueta de contenido "
+                                "generado con IA de la plataforma.", "audio", "voz clonada"))
     if (video_config().get("music") or {}).get("enabled"):
         findings.append(Finding("musica", WARN, "La música automática está activa: confirma que la pista tenga "
                                 "licencia para uso comercial en redes.", "música"))

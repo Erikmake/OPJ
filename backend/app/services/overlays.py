@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from app.services import animations
 from app.services.captions import _clean, _ts
 from app.services.styles import image_data
 
@@ -422,8 +423,12 @@ _BUILDERS = {"stat": stat_events, "bars": bars_events, "list": list_events, "lab
 # ----------------------------------------------------------------------------- API
 def default_seconds(spec: dict) -> float:
     kind = spec.get("type")
-    if "seconds" in spec:
+    if float(spec.get("seconds") or 0) > 0:
         return float(spec["seconds"])
+    if kind in ("flow", "timeline"):
+        return 2.0 + 1.1 * len(spec.get("items") or spec.get("points") or [])
+    if kind in ("ring", "map"):
+        return 4.0
     if kind == "stat":
         return 3.2
     if kind == "bars":
@@ -455,7 +460,7 @@ def _windows(hook: dict | None, timed: list[TimedOverlay], ov_cfg: dict, total: 
     wins = []
     for o in sorted(timed, key=lambda t: t.start):
         win = overlay_window(o, hook_end, gap, total)
-        if win is not None and o.spec.get("type") in (*_BUILDERS, *SCENE_ONLY):
+        if win is not None and o.spec.get("type") in (*_BUILDERS, *SCENE_ONLY, *animations.NEW_TYPES):
             wins.append((o.spec, *win))
     return hook_end, wins
 
@@ -471,11 +476,15 @@ def build_overlay_layer(hook: dict | None, timed: list[TimedOverlay], cfg: dict,
              "&H00000000,-1,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1\n")
     events: list[str] = []
     for card, c_start, c_end in cards or []:
+        if card.get("timed_scenes") and not str(card.get("text", "")).strip() and not card.get("image"):
+            first = animations.simple_version(card["timed_scenes"][0][0])
+            card = {**card, "text": " ".join(str(first.get(k) or "") for k in ("title", "value", "text", "label")).strip()}
         events += card_events(card, cfg, width, height, p, c_start, min(c_end, total))
     hook_end, wins = _windows(hook, timed, ov_cfg, total, hook_seconds)
     if hook_end:
         events += hook_events(hook, cfg, width, p, hook_end)
     for spec, w_start, w_end in wins:
+        spec = animations.simple_version(spec)
         if spec["type"] in _BUILDERS:
             events += _BUILDERS[spec["type"]](TimedOverlay(spec, w_start, w_end), cfg, width, p)
     return style, events
@@ -489,13 +498,13 @@ def _scene_item(spec: dict, start: float, end: float, zone_y: int, demo: bool = 
     if kind == "stat":
         if not str(spec.get("value", "")).strip():
             return None
-        item.update(value=str(spec["value"]), label=str(spec.get("label", "")))
+        item.update(value=str(spec["value"]), label=str(spec.get("label", "")), icon=str(spec.get("icon", "")))
     elif kind == "counter":
         parsed = parse_number(spec.get("value", ""))
         if parsed is None:
             return None
         item.update(target=parsed[0], decimals=parsed[1], prefix=str(spec.get("prefix", "")),
-                    suffix=str(spec.get("suffix", "")), label=str(spec.get("label", "")))
+                    suffix=str(spec.get("suffix", "")), label=str(spec.get("label", "")), icon=str(spec.get("icon", "")))
     elif kind == "bars":
         rows = [i for i in (spec.get("bars") or spec.get("items") or []) if isinstance(i, dict)][:MAX_ITEMS]
         if not rows:
@@ -536,12 +545,33 @@ def _scene_item(spec: dict, start: float, end: float, zone_y: int, demo: bool = 
         card = spec.get("mode") == "card"
         item.update(text=str(spec["text"]), mode="card" if card else "fullscreen",
                     top=zone_y + (IMAGE_CARD_H + 46 if card else 0))
+    elif kind in animations.NEW_TYPES:
+        data = animations.scene_data(spec)
+        if data is None:
+            return None
+        item.update(data)
     else:
         return None
+    if spec.get("full") and kind not in ("image", "cta") and not demo:
+        item["full"] = True
     return item
 
 
-_EST_HEIGHT = {"stat": 330, "counter": 360, "label": 230, "compare": 400, "cta": 560}
+WIPE_SECONDS = 0.27  # lo que tarda la transición (WIPE en Scene.tsx)
+
+
+def _merge_windows(windows: list[tuple[float, float]]) -> list[dict]:
+    """Ventanas de pantalla completa; las que casi se tocan se unen para que el fondo no parpadee."""
+    out: list[dict] = []
+    for a, b in sorted(windows):
+        if out and a - out[-1]["end"] < 0.6:
+            out[-1]["end"] = max(out[-1]["end"], round(b, 3))
+        else:
+            out.append({"start": round(a, 3), "end": round(b, 3)})
+    return out
+
+
+_EST_HEIGHT = {"stat": 330, "counter": 360, "label": 230, "compare": 400, "cta": 560, "flow": 380, "timeline": 330, "ring": 360, "icon": 230}
 
 
 def _estimated_height(it: dict) -> int:
@@ -569,7 +599,10 @@ def _stack_without_overlap(items: list[dict]) -> list[dict]:
 
 def build_overlay_scene(hook: dict | None, timed: list[TimedOverlay], cfg: dict, total: float, hook_seconds: float,
                         cards: list[tuple[dict, float, float]] | None = None, demo: bool = False) -> dict:
-    """Lo mismo que `build_overlay_layer` pero como datos (JSON) para dibujar con Remotion."""
+    """Lo mismo que `build_overlay_layer` pero como datos (JSON) para dibujar con Remotion.
+
+    Una tarjeta puede traer `timed_scenes` [(animación, inicio)]: mientras suena el audio se ven esas animaciones a pantalla
+    completa, una tras otra, en lugar del texto quieto."""
     ov_cfg = cfg.get("overlays", {})
     zone_y = int(ov_cfg.get("zone_y", 300))
     hook_end, wins = _windows(hook, timed, ov_cfg, total, hook_seconds)
@@ -585,9 +618,26 @@ def build_overlay_scene(hook: dict | None, timed: list[TimedOverlay], cfg: dict,
     shared = [i for i in scene["items"] if demo or i["type"] != "image"]
     apart = [i for i in scene["items"] if i not in shared]
     scene["items"] = sorted(_stack_without_overlap(shared) + apart, key=lambda i: i["start"])
+    full = [(i["start"], i["end"]) for i in scene["items"] if i.get("full")]
     for card, c_start, c_end in cards or []:
+        c_end = min(c_end, total)
+        marks = sorted(card.get("timed_scenes") or [], key=lambda m: m[1])
+        shown = []
+        for k, (spec, at) in enumerate(marks):
+            until = marks[k + 1][1] if k + 1 < len(marks) else c_end
+            it = _scene_item({**spec, "full": True}, c_start if k == 0 else at, until, zone_y)
+            if it and it["end"] - it["start"] >= 0.7:
+                shown.append(it)
+        if shown:
+            for i in scene["items"]:  # un gráfico anterior no se queda encima de la escena
+                if i["start"] < c_start < i["end"]:
+                    i["end"] = round(c_start, 3)
+            scene["items"] = sorted([i for i in scene["items"] if i["end"] - i["start"] >= 0.5] + shown, key=lambda i: i["start"])
+            full.append((max(0.0, c_start - WIPE_SECONDS), min(total, c_end + WIPE_SECONDS)))  # el barrido tapa y destapa la cara
+            continue
         if (card.get("text") or card.get("kicker") or "").strip():
             scene["cards"].append({"kicker": (card.get("kicker") or "").strip(), "text": (card.get("text") or "").strip(),
                                    "highlight": (card.get("highlight") or "").strip(),
-                                   "start": round(c_start, 3), "end": round(min(c_end, total), 3)})
+                                   "start": round(c_start, 3), "end": round(c_end, 3)})
+    scene["backdrops"] = _merge_windows(full)
     return scene

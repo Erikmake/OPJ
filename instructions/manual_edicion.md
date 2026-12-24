@@ -11,8 +11,8 @@
    ~70 s de material. Mínimo 12 s.
 5. **Sin inventar:** solo se usan frases realmente dichas; el cuerpo va en el orden original (la única frase fuera de
    orden es el gancho, que se repite luego en su sitio) y nunca se reordena para cambiar el sentido. Los gráficos solo muestran cifras que se dijeron.
-6. **Gráficos:** 3–6 apoyos visuales (cifras `stat`, barras `bars`, listas `list`, etiquetas `label`) sincronizados
-   con lo que se dice. Ver el manual de ganchos y gráficos.
+6. **Gráficos:** 3–6 apoyos visuales (cifras `stat`, barras `bars`, listas `list`, etiquetas `label`, procesos `flow`, línea de tiempo
+   `timeline`, mapa `map`…) sincronizados con lo que se dice. Cuándo usar cada uno: manual de ganchos y gráficos, sección 3c.
 7. **Silencios:** se recortan pausas largas (> 0,6 s) dejando un respiro natural. El umbral se adapta al ruido y volumen de la grabación.
 8. **Ritmo:** el programa mide cuántas palabras por minuto se hablan y acelera hasta ~185 (máx. 1,25×), sin importar
    si la persona habla lento o rápido. El tono de la voz no cambia.

@@ -28,3 +28,16 @@ leyeron los skills de proveedores de Creative ni los scripts `engine/` de Motion
 
 Zonas seguras, `counter`, `compare` y `cta` ya existían en nuestros manuales; no se copió nada de eso.
 Si algún día se prueba alguno, será en un entorno desechable, sin credenciales y con red restringida.
+
+## Voz y animación (revisión de diciembre de 2026)
+Se leyeron los README oficiales. No se instaló ningún skill.
+
+| Origen | Decisión |
+|---|---|
+| `QwenLM/Qwen3-TTS` (Apache 2.0) | **Se integró** el modelo como comando `voz`: local, en español, clona con unos segundos de audio |
+| `elevenlabs/skills` | No: de pago y la voz se sube a un tercero. Alternativa si la calidad local no alcanza |
+| `resemble-ai/chatterbox` (MIT) | No: sin mantenimiento desde agosto de 2026 |
+| `remotion-dev/skills` (oficial) | Se leyó como guía (tiempos, mapas, transiciones). Las animaciones se escribieron aquí, en `remotion/src/Graphics.tsx` y `Scene.tsx` |
+| `heygen-com/hyperframes` (Apache 2.0) | No: haría lo mismo que Remotion. Se tomaron criterios de ritmo: entradas rápidas, salidas más cortas, elementos escalonados |
+| Lucide (ISC) y Natural Earth (dominio público) | **Se integraron** 30 íconos y el contorno de Chile como datos (`remotion/src/LICENCIAS.md`), sin dependencias nuevas |
+| Generadores de video con IA de pago | No: costo por clip, la cara se sube a terceros y muestran escenas que no ocurrieron |

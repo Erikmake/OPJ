@@ -45,7 +45,7 @@ def build_props(scene: dict, words: list, total: float, cfg: dict, plan=None, em
 
             st = layout["stage"]
             for it in scene.get("items", []):
-                if it["type"] != "image":
+                if it["type"] not in ("image", "map"):
                     it["top"] = st["y"] + max(0, (st["h"] - _estimated_height(it)) // 2)
     captions["chunks"] = [len(c) for c in chunk_words(words, captions["perChunk"])]  # mismos bloques que en ASS
     return {
@@ -55,6 +55,19 @@ def build_props(scene: dict, words: list, total: float, cfg: dict, plan=None, em
         "layout": layout,
         **scene,
     }
+
+
+def _ensure_alpha(frame: Path) -> None:
+    """Todos los cuadros deben traer transparencia: Chrome guarda sin ella los que son del todo opacos, y si el formato cambia a
+    mitad de la secuencia FFmpeg reinicia los filtros y corta la imagen del video."""
+    with frame.open("rb") as fh:
+        color_type = fh.read(26)[25]
+    if color_type != 6:  # 6 = RGBA
+        from PIL import Image
+
+        with Image.open(frame) as img:
+            rgba = img.convert("RGBA")
+        rgba.save(frame, compress_level=1)
 
 
 def render_layer(scene: dict, words: list, total: float, out_dir: Path, cfg: dict, timeout: int = 3600, plan=None,
@@ -75,5 +88,6 @@ def render_layer(scene: dict, words: list, total: float, out_dir: Path, cfg: dic
     if proc.returncode != 0 or not frames:
         raise RemotionError((proc.stderr or proc.stdout or "sin salida")[-800:])
     for i, frame in enumerate(frames):  # numeración fija: Remotion cambia la cantidad de ceros según el largo
+        _ensure_alpha(frame)
         frame.rename(out_dir / f"{i:06d}.png")
     return out_dir / "%06d.png"

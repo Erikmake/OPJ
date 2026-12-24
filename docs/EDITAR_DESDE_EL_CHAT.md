@@ -24,6 +24,9 @@ Si quieres otro corte u otro título, pídelo en el mismo chat: no se vuelve a t
    imágenes. Se transcriben solos, se limpian con la misma cadena de voz y el plan los coloca (`audios`) con una tarjeta o imagen
    a pantalla completa: mientras suenan no sale tu cara, así no hay labios desincronizados. El agente puede escribirte antes
    un **libreto** (`libreto.md`) con las frases exactas que debes grabar. Se usan con `--material trabajo/<nombre>/materiales`.
+   **Voz clonada (opcional):** si una frase salió mal, puedo decirla con tu voz clonada (Qwen3-TTS, gratis y sin enviar tu voz a otro
+   servicio) a partir de unos segundos del mismo video. Tú apruebas el texto y escuchas el audio antes; suena con una tarjeta o imagen. Al
+   publicar hay que activar la etiqueta de contenido generado con IA. Solo en el chat: no cabe en el trabajador de la nube.
 4. **Imágenes sueltas y animaciones:** si subes imágenes (con o sin audios), el plan las usa como `image`: a pantalla
    completa (tapan la cara y sigue tu audio) o en un marco arriba, con zoom o paneo suave y pie de foto. Además el programa
    anima cifras que suben (`counter`), compara dos valores (`compare`), barras, listas y etiquetas. Todo es opcional.
@@ -44,7 +47,7 @@ preparación del entorno en la configuración de Claude Code.
 
 ## Estilo visual: Remotion (gráficos y subtítulos animados)
 Subtítulos palabra por palabra, gancho con la cifra marcada y gráficos (cifra, conteo, barras, lista, etiqueta,
-comparación, tarjetas) los dibuja **Remotion** (`remotion/`, React + Chromium) como cuadros PNG transparentes
+comparación, proceso, línea de tiempo, porcentaje, ícono, mapa de Chile, tarjetas) los dibuja **Remotion** (`remotion/`, React + Chromium) como cuadros PNG transparentes
 que FFmpeg pega sobre el video. Tipografía Montserrat. `config/video.yaml → style.engine`: `remotion` (por defecto) o
 `ass` (el sencillo de siempre, sin Node). Si Remotion no está instalado o falla, se usa `ass` solo. Costo: ~4 s de
 render por cada segundo de video (un video de 45 s ≈ 3 min). Licencia de Remotion: revisar https://www.remotion.dev/license
@@ -59,6 +62,9 @@ gráficos, sección 4). Todos los estilos están listos; se usa el que el conten
 | `hablado` (por defecto) | Cara completa, subtítulos grandes en mayúsculas, gráficos arriba. | Nada extra. |
 | `dinamico` | Cara completa, subtítulos limpios (minúsculas, 1–2 palabras, marcador amarillo y nombres en cursiva), **primeros planos** (`zooms`) y gráficos seguidos. | Remotion para los subtítulos limpios (con ASS cae a los de siempre). |
 | `demo` | Escenario arriba (capturas, mapas, gráficos) y la cara en un marco redondeado abajo, fondo liso, subtítulos limpios entre ambos. | Remotion e imágenes reales (capturas con `capture` o subidas). |
+
+Animaciones a pantalla completa (`"full": true`, máx. 4) y durante un audio aparte (`card.scenes`): manual de ganchos y gráficos,
+sección 3c. Con `ass` o `--borrador` se ven como gráficos simples.
 
 Otras piezas: `at_word` (el gráfico entra en la palabra exacta), `callout` (recuadro amarillo que resalta una zona de la captura, solo
 `demo`), `cta` (cierre «tutorial / enlace en mi perfil»), `emphasis` y `names` (palabras con marcador y nombres propios en cursiva).

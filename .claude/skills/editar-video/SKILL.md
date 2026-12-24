@@ -38,6 +38,23 @@ archivo por frase (nombre sugerido: `gancho.m4a`, `parte1.m4a`…), el texto exa
 se verá (imagen o tarjeta). El gancho: afirmación completa de 1–6 s (ideal ~2–3 s), sin «ya que», «entonces», saludos ni dudas.
 Solo cifras y hechos que la persona confirmó; no inventes datos. Pídele grabar en un lugar cerrado, una frase por audio, sin correcciones.
 
+## 2b-bis. Voz clonada de la persona (opcional, solo si la pide o la acepta)
+Para rehacer una frase mal dicha o narrar capturas sin volver a grabar. Reglas:
+- **Solo la voz de la propia persona**, si confirmó que es suya. Nunca la de terceros, aunque salgan en el video.
+- **Muéstrale el texto exacto y espera su aprobación** antes de generar. Solo hechos y cifras que ella dijo o confirmó.
+- Frases sueltas (máx. 240 caracteres). El cuerpo del video sigue siendo la grabación real; el gancho, si se puede, también.
+- El audio va en `audios` como cualquier otro (paso 4): suena con tarjeta o imagen, nunca sobre la cara. **Si quiere su mismo video con su cara**, usa `doblar`:
+  `python -m app.cli doblar <video> --transcript … --material … --frase voz-1.wav:4:4 --frase voz-2.wav:5:6 --out trabajo/<nombre>-doblado`
+  (cada frase con los segmentos donde dice eso mismo). Después edita `doblado.mp4` con su `transcripcion.json`.
+```bash
+bash scripts/setup_voz.sh      # solo la primera vez en la sesión: ~6 GB
+python -m app.cli voz "Texto aprobado, con los números en palabras." --video <video> --transcript trabajo/<nombre>/transcripcion.json \
+  --muestra 15 16 --out trabajo/<nombre>/materiales/voz-1.wav --autorizado
+```
+`--muestra`: segmentos seguidos, bien transcritos y con poco ruido, que sumen 5–20 s. El programa transcribe el resultado y reintenta si no
+dice lo pedido; `heard` muestra lo que se oye. Envíale el audio para que lo escuche antes de editar. El clip queda con el aviso `voz_ia`:
+**recuérdale activar la etiqueta de contenido generado con IA** al publicar.
+
 ## 2c. Capturas de pantalla (estilo `demo`)
 Si el video habla de algo que se puede **mostrar** (una herramienta, un sitio, una plataforma, un mapa, un documento), el estilo `demo`
 pone un escenario con capturas arriba y la cara en un marco abajo. **Las capturas las consigues tú**, no se las pides a la persona
@@ -83,13 +100,14 @@ Genera `transcripcion.json` y `para_el_agente.md`. Avísale al usuario cuánto t
 - **Imágenes subidas:** si la persona subió imágenes (sin audio o con él), úsalas como `overlays` de tipo `image`
   (`file`, `mode`: `fullscreen` tapa la cara y sigue su audio, `card` marco arriba con la cara visible; `motion`; `text`).
   No siempre habrá imágenes ni audios: usa solo lo que exista. Además puedes usar las animaciones del programa: `counter`
-  (cifra que sube), `compare` (A contra B), `stat`, `bars`, `list`, `label`. Alterna tipos; no repitas el mismo.
+  (cifra que sube), `compare` (A contra B), `stat`, `bars`, `list`, `label`, `flow` (proceso), `timeline`, `ring` (porcentaje),
+  `icon` y `map` (Chile). Elige con la tabla de la sección 3c del manual y las «Oportunidades de animación» del encargo. Alterna tipos.
 - **Estilo (`style`), lo eliges tú según el contenido** (manual de ganchos y gráficos, sección 4): `hablado` (cara completa, el de siempre),
   `dinamico` (cara completa con subtítulos limpios, `zooms` y gráficos más seguidos) o `demo` (escenario con capturas + cara en un marco;
   paso 2c). Si no hay material para `demo`, usa `dinamico`. Anota estilo y motivo en `reasoning`. `at_word` hace que un gráfico entre en
   la palabra exacta que se dice; `cta` cierra con «tutorial / enlace en mi perfil» si el video lleva una invitación.
 - **Gancho en pantalla y gráficos son obligatorios** (manual de ganchos y gráficos, dentro de `para_el_agente.md`):
-  `hook_overlay` (~7 palabras que dicen lo mismo que el gancho hablado) y 3–6 `overlays` (`stat`, `bars`, `list`, `label`, `counter`, `compare`, `image`, `cta`)
+  `hook_overlay` (~7 palabras que dicen lo mismo que el gancho hablado) y 3–6 `overlays` (`stat`, `bars`, `list`, `label`, `counter`, `compare`, `flow`, `timeline`, `ring`, `icon`, `map`, `image`, `cta`)
   con `at_segment` dentro de los tramos (en `demo` uno cada ~2–4 s, atado a la palabra con `at_word`). Solo cifras que la persona dijo; si la transcripción de una cifra es
   dudosa, no la muestres y avísale al usuario.
 - **Ficha del guionista:** si lo grabado corresponde a una ficha de `trabajo/guiones/` (mismo gancho o mismo tema),
@@ -133,5 +151,6 @@ python -m app.cli process trabajo/<nombre>/original.mp4 \
 - **Nunca publiques nada.** Publicar lo hace el usuario desde la app (modo asistido).
 
 ## Si el usuario pide cambios
+Si es un gusto que vale para otros videos («menos zoom»), agrégalo a `instructions/preferencias.md`: así cada video mejora.
 Edita `plan.json` (otro rango, otro título) y repite el paso 5 con otra carpeta `--export`. No hace falta volver a
 transcribir.

@@ -42,6 +42,7 @@ executive:
   instructions: director_ejecutivo.md
 voice_manual: manual_de_voz.md
 editorial_line: linea_editorial.md   # personaje, temas y porcentajes (lo lee también el guionista)
+preferences: preferencias.md         # correcciones de la persona: se aplican en cada video siguiente
 stories: historias.md                # banco de historias de Nike (lo alimenta la persona)
 editing_manual: manual_edicion.md
 visual_manual: manual_ganchos_y_graficos.md
