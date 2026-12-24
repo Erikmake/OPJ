@@ -409,7 +409,7 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
     media.run(cmd, timeout=3600)
 
     if layer_path is not None:
-        shutil.rmtree(layer_path.parent, ignore_errors=True)  # ~100 MB de cuadros que ya no se usan
+        shutil.rmtree(layer_path.parent, ignore_errors=True)  # cuadros que ya no se usan
 
     thumb = workdir / f"{name}.jpg"
     media.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{min(1.0, final_total / 2):.2f}", "-i", str(output),
