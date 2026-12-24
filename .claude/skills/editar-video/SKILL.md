@@ -100,6 +100,11 @@ Genera `transcripcion.json` y `para_el_agente.md`. Avísale al usuario cuánto t
   nombre, pregunta o evita el tramo. Si el error se repite entre videos, agrégalo a `config/glosario.yaml`.
 - **Muletillas:** recorta «ya», «y…» al final de los tramos con `[primero, último, quitar_inicio, quitar_final]` (puedes partir un
   tramo en dos para quitarlas del medio).
+- **Storyboard (solo estilo `demo`, o gráficos y capturas numerosos):** antes de escribir `plan.json`, escribe
+  `trabajo/<nombre>/storyboard.md` con una tabla breve (momento aproximado · frase o segmento · qué se ve · tipo de gráfico o archivo de
+  `materiales/` · foco y qué se excluye, según la sección 4e del manual) y **muéstrasela al usuario para que la apruebe o corrija**. No renderices
+  hasta que responda. Reglas: solo cifras que dijo, solo material real (nada inventado) y cada imagen atada a una palabra dicha. Si el usuario ya
+  pidió «hazlo directo» o el estilo es `hablado`/`dinamico` sin imágenes, sáltalo. El storyboard no se sube a GitHub (`trabajo/` está en `.gitignore`).
 - Escribe `trabajo/<nombre>/plan.json` con el formato del ejemplo (solo JSON válido). Si nada vale la pena,
   `editorial_decision: "discard"` y `clips: []`, y explícale al usuario por qué.
 - La voz (ruido, viento, volumen −14 LUFS) y el ritmo (~185 palabras/min) los ajusta el programa solo; no los decidas.
