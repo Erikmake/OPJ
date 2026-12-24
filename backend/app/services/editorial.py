@@ -62,6 +62,7 @@ class ClipProposal:
     # Subtítulos del modo limpio: palabras con marcador amarillo y nombres propios en cursiva serif.
     emphasis: list[str] = field(default_factory=list)
     names: list[str] = field(default_factory=list)
+    voice_only: bool = False  # solo suenan los `audios` (animado, sin cara); `ranges` dice en qué partes se basan
     captions: str = ""  # "" = según el estilo; "karaoke" (mayúsculas grandes) o "clean" (minúsculas, 1–2 palabras)
     card: str = ""  # código de la ficha del guionista que se grabó en este clip (p. ej. «G-20261210-07»)
 
@@ -341,6 +342,7 @@ class _ClipModel(BaseModel):
     audios: list[_AudioModel] = []
     hook_overlay: _HookModel
     overlays: list[_OverlayModel] = []
+    voice_only: bool = False  # video animado narrado solo con `audios` (sin cara); cada tramo de `ranges` tiene su audio
     style: str = "hablado"  # hablado | dinamico | demo: lo elige el director según la grabación y el material
     zooms: list[_ZoomModel] = []
     emphasis: list[str] = []  # subtítulos limpios: palabras con marcador amarillo («gratis», «tutorial»)
@@ -414,6 +416,8 @@ def system_prompt() -> str:
         "`at_segment: null` = abre el video: es el gancho hablado y reemplaza a `hook_clip` (no uses los dos); su tarjeta "
         "muestra el `hook_overlay`. Un número N = el audio suena justo antes del tramo de `ranges` que empieza en el segmento N, "
         "con la tarjeta (`card.text` y/o `card.image`) a pantalla completa: **mientras suena un audio aparte no sale la cara**. "
+        "`voice_only: true` hace un video animado sin cara: solo suenan los audios (uno que abre y uno por cada tramo de `ranges`), con `card.scenes`; "
+        "úsalo solo si la persona lo pide. "
         "Usa solo audios que existan, con el nombre exacto; el gancho en audio sigue las mismas reglas de inicio.\n"
         "- `hook_overlay` es **obligatorio**: el gancho en pantalla de los primeros 2 s (`text` de ~7 palabras, `highlight`, `kicker`) "
         "y debe decir lo mismo que el gancho hablado.\n"
@@ -464,7 +468,7 @@ def _to_plan(p: _PlanModel, provider: str, usage: dict) -> EditorialPlan:
             hook_clip=c.hook_clip.model_dump() if c.hook_clip else None,
             audios=[a.model_dump() for a in c.audios],
             style=c.style, zooms=[z.model_dump() for z in c.zooms], emphasis=list(c.emphasis), names=list(c.names),
-            captions=c.captions, card=c.card,
+            captions=c.captions, card=c.card, voice_only=c.voice_only,
         ))
     director = p.director if p.director in director_names() else "observador"
     return EditorialPlan(director, p.subject, p.central_idea, p.target_audience, p.hook,
@@ -656,6 +660,14 @@ def _validate_audios(k: int, c: _ClipModel, raw: list[list[int]], library) -> No
             _check_hook_words(k, f"el audio de gancho `{a.file}`", clip.words, hook=True)
 
 
+def _validate_voice_only(k: int, c: _ClipModel, raw: list[list[int]]) -> None:
+    where = f"Clip {k}: con `voice_only`"
+    if c.hook_clip or c.overlays or c.zooms or c.style == "demo":
+        raise PlanFileError(f"{where} no sale la cara: quita `hook_clip`, `overlays`, `zooms` y el estilo `demo` (las animaciones van en `card.scenes`)")
+    if {a.at_segment for a in c.audios} != {None, *(r[0] for r in raw)}:
+        raise PlanFileError(f"{where} hace falta un audio que abra (`at_segment: null`) y uno por cada tramo de `ranges`")
+
+
 def validate_clip_models(clips: list[_ClipModel], n_segments: int, segments: list[Segment] | None = None,
                          library=None) -> None:
     """Errores claros (en español) para que el agente corrija el plan y repita."""
@@ -675,6 +687,8 @@ def validate_clip_models(clips: list[_ClipModel], n_segments: int, segments: lis
         if not c.hook_overlay.text.strip():
             raise PlanFileError(f"Clip {k}: falta `hook_overlay.text`, el gancho de los primeros 2 segundos")
         _validate_audios(k, c, raw, library)
+        if c.voice_only:
+            _validate_voice_only(k, c, raw)
         if segments is not None:
             for r in raw:
                 ds, de = (r[2], r[3]) if len(r) == 4 else (0, 0)
@@ -686,7 +700,8 @@ def validate_clip_models(clips: list[_ClipModel], n_segments: int, segments: lis
                     raise PlanFileError(f"Clip {k}: quitas más palabras de las que tiene el segmento en el tramo {r}")
             ds0 = raw[0][2] if len(raw[0]) == 4 else 0
             body_words = trimmed_words(segments[raw[0][0]], ds0, 0)
-            _check_hook_words(k, "el cuerpo del video (primer tramo)", body_words, hook=c.hook_clip is None)
+            if not c.voice_only:
+                _check_hook_words(k, "el cuerpo del video (primer tramo)", body_words, hook=c.hook_clip is None)
             if c.hook_clip is not None:
                 hc = c.hook_clip
                 if not (0 <= hc.segment <= last_index):

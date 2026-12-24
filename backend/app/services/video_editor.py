@@ -99,11 +99,12 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
                 overlays: list[dict] | None = None, opener: tuple[float, float] | None = None,
                 opener_segments: list[Segment] | None = None, inserts: list[AudioInsert] | None = None,
                 style: str = "hablado", captions_mode: str | None = None, emphasis: list[str] | None = None,
-                names: list[str] | None = None, zooms: list[dict] | None = None) -> RenderResult:
+                names: list[str] | None = None, zooms: list[dict] | None = None, voice_only: bool = False) -> RenderResult:
     """Renderiza un video. `spans` son los tramos del original (segundos) que se unen en orden; sin ellos se usa
     [start, end]. `segments` deben ser solo los de esos tramos. `overlays` traen `at` (segundos del original).
     `opener` es el gancho hablado: una frase corta del original (de cualquier parte) que va antes del cuerpo.
     `inserts` son audios grabados aparte: suenan con una tarjeta (imagen o texto) y no se ve la cara.
+    `voice_only`: suenan solo los `inserts`, en orden, y no se usa la imagen ni el audio de la grabación.
     `style` es el estilo que eligió el director (hablado | dinamico | demo); `zooms` son primeros planos de la cara
     (`at` en segundos del original, `seconds`, `scale`); `emphasis` y `names` marcan palabras en los subtítulos limpios."""
     cfg = video_config()
@@ -142,6 +143,8 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
         pieces.append({"kind": "opener", "a": opener[0], "b": opener[1], "len": opener[1] - opener[0]})
     for i, (a, b) in enumerate(spans):
         add_cards(i)
+        if voice_only:
+            continue
         for ka, kb in (keep_intervals(src, a, b, sil_cfg) if has_audio else [(a, b)]):
             pieces.append({"kind": "face", "a": ka, "b": kb, "len": kb - ka})
     for pc in pieces:  # cada pieza dura un número exacto de cuadros: imagen, voz y subtítulos no se desfasan
@@ -236,6 +239,8 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
             # motor nuevo: subtítulos, gancho y gráficos animados como un video transparente
             try:
                 scene = build_overlay_scene(shown_hook, timed, cfg, final_total, hook_secs, cards=cards, demo=splan.demo)
+                if voice_only and not any(pc["ins"].image for pc in pieces):  # un fondo por audio, con barrido entre ellos
+                    scene["backdrops"] = [{"start": round(a, 3), "end": round(final_total, 3), "tone": i} for i, (_, a, _b) in enumerate(cards)]
                 layer_path = remotion_layer.render_layer(scene, words, final_total, workdir / f"{name}_capa", cfg,
                                                          plan=splan, emphasis=emphasis, names=names)
                 drawn = len(scene["items"]) + len(scene["cards"]) + (1 if scene["hook"] else 0)
@@ -421,6 +426,6 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
                "-frames:v", "1", "-q:v", "3", str(thumb)], timeout=120)
     # ffmpeg corre como proceso hijo: el costo de CPU se aproxima por tiempo de reloj
     cpu = max(time.process_time() - t0, time.time() - wall0)
-    covered = sum(b - a for a, b in spans) + open_len
+    covered = total if voice_only else sum(b - a for a, b in spans) + open_len
     return RenderResult(output, thumb, final_total, covered - total, crop, cpu, speed=speed, wpm=round(wpm, 1),
                         loudness=loudness, overlays_drawn=drawn)

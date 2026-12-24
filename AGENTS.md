@@ -48,7 +48,7 @@ PYTHONPATH=backend uvicorn app.main:app --reload
 - `backend/app/integrations/` plataformas (simulada, TikTok, Instagram).
 - `backend/app/services/styles.py` estilos de video que elige el director (`hablado`, `dinamico`, `demo`); `scripts/capture.mjs`
   (comando `capture`) saca capturas de páginas públicas como material del estilo `demo`.
-- `backend/app/services/animations.py` animaciones (`flow`, `timeline`, `ring`, `icon`, `map`, `full`, `card.scenes`), sus reglas y el detector de
+- `backend/app/services/animations.py` animaciones (`flow`, `timeline`, `ring`, `icon`, `map`, `full`, `card.scenes`; `voice_only` = video narrado sin cara), sus reglas y el detector de
   «Oportunidades de animación» del encargo; se dibujan en `remotion/src/Graphics.tsx`. Cuándo usarlas: sección 3c del manual. Ciudades en
   `config/mapa.yaml`. Skill `.claude/skills/animar/`.
 - `.claude/skills/editar-video/` edición desde el chat (docs/EDITAR_DESDE_EL_CHAT.md).

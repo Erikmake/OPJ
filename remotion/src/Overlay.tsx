@@ -35,12 +35,12 @@ export const Overlay: React.FC<OverlayProps> = ({words, hook, items, cards, capt
   return (
     <AbsoluteFill>
       {demo && layout ? <FaceFrame face={layout.face} bg={layout.bg} /> : null}
+      {backdrops.map((b, i) => <Backdrop key={`b${i}`} {...b} total={total} />)}
       {cards.map((c, i) => (
         <Sequence key={`c${i}`} from={Math.round(c.start * FPS)} durationInFrames={Math.max(1, Math.round((c.end - c.start) * FPS))} layout="none">
           <FullCard card={c} />
         </Sequence>
       ))}
-      {backdrops.map((b, i) => <Backdrop key={`b${i}`} {...b} total={total} />)}
       {captions.enabled && <Captions words={words} bottom={captions.bottom} uppercase={captions.uppercase} perChunk={captions.perChunk} chunks={captions.chunks}
         mode={captions.mode} color={captions.color} emphasis={captions.emphasis} names={captions.names} />}
       {hook && <Hook hook={hook} top={demo && layout ? layout.stage.y - 10 : Math.max(100, zoneY - 130)} light={demo} />}

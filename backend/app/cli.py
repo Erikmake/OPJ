@@ -87,7 +87,7 @@ def _export(db, rid, outdir: Path) -> list[str]:
         spans = qc.get("ranges") or [[c.start_time, c.end_time]]
         where = " + ".join(f"{a:.1f}–{b:.1f}" for a, b in spans)
         extra = f" · velocidad {qc['speed']}×" if qc.get("speed") else ""
-        lines.append(f"Original {where} s{extra} · gancho hablado: «{c.hook}»")
+        lines.append(f"{'Narrado solo con audios, basado en ' if qc.get('voice_only') else 'Original '}{where} s{extra} · gancho hablado: «{c.hook}»")
         for a in qc.get("audios") or []:
             pos = "abre el video" if a["antes_del_tramo"] is None else f"antes del tramo {a['antes_del_tramo'] + 1}"
             lines.append(f"{'**Voz clonada con IA**' if a.get('voz_ia') else 'Audio aparte'} `{a['file']}` ({a['seconds']} s, {pos}): «{a['text']}»")

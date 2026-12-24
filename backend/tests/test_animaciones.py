@@ -116,3 +116,39 @@ def test_opaque_frames_get_transparency_back(tmp_path):
     Image.new("RGB", (4, 4), "red").save(tmp_path / "a.png")
     remotion_layer._ensure_alpha(tmp_path / "a.png")
     assert Image.open(tmp_path / "a.png").mode == "RGBA"
+
+
+# ----------------------------------------------------------------------------- video narrado sin cara
+def _narrated(**extra):
+    from .test_audios_aparte import GOOD, lib_with
+    lib = lib_with(g=GOOD, h=("hay cuatro formas de ganar dinero", 40.0))
+    return {"ranges": [[4, 6]], "voice_only": True, "audios": [
+        {"file": "g"}, {"file": "h", "at_segment": 4, "card": {"scenes": [ICON]}}], **extra}, lib
+
+
+def test_voice_only_plan_rules(tmp_path):
+    from .test_audios_aparte import _validate
+    clip, lib = _narrated()
+    assert _validate(tmp_path, clip, lib).clips[0].voice_only
+    for extra, msg in [({"ranges": [[0, 2], [4, 6]]}, "uno por cada tramo"), ({"overlays": [{**ICON, "at_segment": 4}]}, "no sale la cara")]:
+        with pytest.raises(PlanFileError, match=msg):
+            _validate(tmp_path, _narrated(**extra)[0], lib)
+
+
+def test_voice_only_counts_and_quotes_only_the_audios(tmp_path):
+    from app.services.clip_selector import validate_proposals
+    from .test_audios_aparte import prop, seg
+    clip, lib = _narrated()
+    p = prop([(4, 11)], [{"file": "g", "at_segment": None}, {"file": "h", "at_segment": 4}])  # 80 s de original: no cuentan
+    p.voice_only = True
+    cut = validate_proposals([p], [seg(i * 10, i * 10 + 10) for i in range(12)], 120.0, lib)[0]
+    assert cut.ranges == [(4, 11)] and "cuatro formas" in cut.text and len(cut.inserts) == 2
+
+
+@pytest.mark.skipif(not (shutil.which("node") and remotion_layer.available()), reason="sin Remotion")
+def test_hook_card_is_drawn_over_the_backdrop(tmp_path):
+    from PIL import Image
+    sc = build_overlay_scene(None, [], config.video_config(), 1.0, 0.0, cards=[({"text": "MIL VIVIENDAS"}, 0.0, 1.0)])
+    sc["backdrops"] = [{"start": 0, "end": 1.0, "tone": 0}]
+    pattern = str(remotion_layer.render_layer(sc, [], 1.0, tmp_path / "capa", config.video_config()))
+    assert Image.open(pattern % 15).convert("L").getextrema()[1] > 200  # sin el texto solo hay fondo oscuro

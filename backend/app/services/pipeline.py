@@ -218,6 +218,8 @@ def _process(db: Session, rec: Recording, storage, workdir: Path) -> None:
     # Lo que se lee: transcripción corregida por el plan (los tiempos y la numeración siguen siendo los originales)
     shown = apply_corrections(segments, plan.corrections)
     for cut in cuts:
+        if cut.proposal.voice_only:
+            continue  # lo que se oye son los audios
         said = [w.word for i in cut.segment_indices() for w in shown[i].words
                 if any(a <= (w.start + w.end) / 2 <= b for a, b in cut.spans)]
         cut.text = " ".join(said) or cut.text
@@ -258,7 +260,7 @@ def _process(db: Session, rec: Recording, storage, workdir: Path) -> None:
                                   if o.get("type") in ("image", "cta") and library and o.get("file") in library.images else {})}
                               for o in p.overlays
                               if 0 <= o.get("at_segment", -1) < len(segments)],
-                    style=p.style, captions_mode=p.captions or None, emphasis=p.emphasis, names=p.names,
+                    voice_only=p.voice_only, style=p.style, captions_mode=p.captions or None, emphasis=p.emphasis, names=p.names,
                     zooms=[{**z, "at": _word_time(segments, z["at_segment"], z.get("at_word", 0))}
                            for z in p.zooms if 0 <= z.get("at_segment", -1) < len(segments)])
                 cost_tracker.compute_seconds(db, "render", result.cpu_seconds, recording_id=rec.id, clip_id=clip.id)
@@ -286,6 +288,7 @@ def _process(db: Session, rec: Recording, storage, workdir: Path) -> None:
                 report["overlays"] = [o.get("type") for o in p.overlays]
                 report["screen_texts"] = screen_texts([*p.overlays, *((i["card"] or {}) for i in cut.inserts)])
                 report["style"] = p.style
+                report["voice_only"] = p.voice_only
                 report["zooms"] = len(p.zooms)
             clip.duration = result.duration
             clip.qc_report = report

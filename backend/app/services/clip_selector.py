@@ -102,7 +102,8 @@ def validate_proposals(proposals: list[ClipProposal], segments: list[Segment], d
             return out
 
         def total() -> float:
-            return (sum(b - a for a, b in _spans(segments, ranges, trims)) + extra
+            face = 0.0 if p.voice_only else sum(b - a for a, b in _spans(segments, ranges, trims))
+            return (face + extra
                     + sum(library.audios[i["file"]].duration for i in inserts()))
 
         # Si excede el máximo, se quitan segmentos del final (nunca se corta una frase a la mitad)
@@ -128,6 +129,8 @@ def validate_proposals(proposals: list[ClipProposal], segments: list[Segment], d
                 spans[i - 1], spans[i] = (spans[i - 1][0], mid), (mid, spans[i][1])
         text = " ".join(_segment_text(segments[i], ds if i == a else 0, de if i == b else 0)
                         for (a, b), (ds, de) in zip(ranges, trims) for i in range(a, b + 1))
+        if p.voice_only:
+            text = " ".join(library.audios[i["file"]].text for i in inserts())
         cuts.append(ClipCut(p, ranges[0][0], ranges[-1][1], spans[0][0], spans[-1][1], text, ranges, spans,
                             opener, opener_idx, inserts()))
         used += ranges
