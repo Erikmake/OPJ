@@ -45,6 +45,8 @@ PYTHONPATH=backend uvicorn app.main:app --reload
   `config/glosario.yaml` vocabulario y errores de transcripción; `process --borrador` da una vista previa rápida.
 - `backend/app/services/voice_clone.py` + comando `voz`: voz clonada de la propia persona (Qwen3-TTS en `models/voz-env`, opcional). Solo con su
   autorización y texto aprobado; el archivo queda marcado y `compliance.py` avisa que hay que etiquetar el clip como IA.
+- `backend/app/services/dubbing.py` + comando `doblar`: el mismo video, con la cara de la persona y su voz clonada; la imagen se ajusta a la voz.
+  Sale una grabación nueva (`doblado.mp4` + `transcripcion.json`) que se edita con `process`. Queda marcada como voz de IA.
 - `backend/app/integrations/` plataformas (simulada, TikTok, Instagram).
 - `backend/app/services/styles.py` estilos de video que elige el director (`hablado`, `dinamico`, `demo`); `scripts/capture.mjs`
   (comando `capture`) saca capturas de páginas públicas como material del estilo `demo`.
@@ -61,6 +63,7 @@ PYTHONPATH=backend uvicorn app.main:app --reload
 - `.claude/skills/conversar/` + `instructions/conversacion.md`: conversación previa a grabar (compañero que pregunta y
   repregunta; sin guiones para memorizar). Saca ganchos, tarjetas para hablar e historias nuevas; guarda en
   `trabajo/conversaciones/` y carga con `fichas cargar`.
+- `instructions/preferencias.md` correcciones de la persona a videos anteriores; mandan sobre los demás manuales.
 - `config/*.yaml` parámetros sin secretos.
 - `Dockerfile` (API, liviano) y `Dockerfile.worker` (edición: Whisper, RNNoise, Node/Remotion). El trabajador tiene 2 GB: la voz
   se procesa aparte de la imagen en `render_clip` para no agotarlos.

@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.config import compliance_config, publishing_config, video_config
 from app.database.models import Account, AccountIncident, Clip, PublishingJob, Script
+from app.services import voice_clone
 
 BLOCK, WARN = "bloqueo", "advertencia"
 INCIDENT_KINDS = ("advertencia", "video_bajado", "restriccion", "suspension", "alcance_bajo")
@@ -80,7 +81,7 @@ def check_content(db: Session, clip: Clip, platforms: set[str] | None = None) ->
     for platform, s in _latest_scripts(db, clip.id, platforms).items():
         caption = "\n".join([s.title or "", s.description or "", " ".join(s.hashtags or [])])
         findings += check_text(caption, f"texto de {platform}")
-    if any(a.get("voz_ia") for a in (clip.qc_report or {}).get("audios") or []):
+    if voice_clone.in_report(clip.qc_report):
         findings.append(Finding("voz_ia", WARN, "Tiene voz clonada con IA: al publicar, activa la etiqueta de contenido "
                                 "generado con IA de la plataforma.", "audio", "voz clonada"))
     if (video_config().get("music") or {}).get("enabled"):

@@ -158,11 +158,12 @@ def prompt_bundle() -> dict[str, str]:
     bundle["manual_ganchos"] = read_instruction(cfg.get("visual_manual", "manual_ganchos_y_graficos.md"))
     bundle["linea_editorial"] = read_instruction(cfg.get("editorial_line", "linea_editorial.md"))
     bundle["historias"] = read_instruction(cfg.get("stories", "historias.md"))
+    bundle["preferencias"] = read_instruction(cfg.get("preferences", "preferencias.md"))
     return bundle
 
 
 # Partes del paquete que no son especialistas (manuales y contexto compartido).
-SHARED_PARTS = ("ejecutivo", "manual_de_voz", "manual_edicion", "manual_ganchos", "linea_editorial", "historias")
+SHARED_PARTS = ("ejecutivo", "manual_de_voz", "manual_edicion", "manual_ganchos", "linea_editorial", "historias", "preferencias")
 
 
 def content_hash(text: str) -> str:
@@ -394,6 +395,7 @@ def system_prompt() -> str:
         f"# Línea editorial (personaje, temas y límites)\n{b['linea_editorial']}\n\n"
         "# Banco de historias de quien habla (contexto: sirve para entender la grabación, no para agregar frases "
         f"que no dijo; las cifras del video salen de la transcripción)\n{b['historias']}\n\n"
+        f"{b['preferencias']}\n\n"
         "# Formato de la respuesta\n"
         f"- `director` debe ser uno de: {', '.join(director_names())}.\n"
         "- `editorial_decision`: `publish` si hay al menos un video publicable, si no `discard` (y `clips` vacío).\n"

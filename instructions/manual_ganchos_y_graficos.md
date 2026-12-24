@@ -81,6 +81,8 @@ La persona puede subir audios sueltos (con su propia voz) para el gancho o para 
   antes del tramo de `ranges` que empieza en el segmento N. Úsalo para una cifra corregida, una frase que no se grabó con cámara o
   cuando conviene mostrar un mapa, una lista o un gráfico en vez de la cara.
 - **Regla de oro:** si el audio no es el original del video, **la cara no sale**: siempre hay `card.text` y/o `card.image`.
+- **Doblaje (su cara con su voz clonada):** si la persona pide su mismo video con la voz clonada, es esto y no un video narrado. Se generan con `voz`
+  las mismas frases que dijo en cámara (sin muletillas) y se unen con `doblar`; después se edita `doblado.mp4` como una grabación normal.
 - **Video narrado (`"voice_only": true`):** no sale la cara; solo suenan los audios, uno que abre y uno por cada tramo de `ranges` (`at_segment` =
   inicio del tramo del que sale esa frase), con `card.scenes`. Sin `hook_clip`, `overlays` ni `zooms`. Solo si la persona lo pide: con su cara
   conecta más. Las frases dicen lo mismo que ella dijo, sin muletillas.

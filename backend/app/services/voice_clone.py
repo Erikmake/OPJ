@@ -46,6 +46,12 @@ def synthetic_text(path: Path) -> str | None:
     return tags.get("title", "") if tags.get("comment") == MARK else None
 
 
+def in_report(report: dict | None) -> bool:
+    """¿El clip tiene voz de IA? (un audio aparte o la grabación entera doblada)"""
+    report = report or {}
+    return bool(report.get("voz_ia")) or any(a.get("voz_ia") for a in report.get("audios") or [])
+
+
 def _norm(text: str) -> str:
     text = "".join(c for c in unicodedata.normalize("NFD", text.lower()) if unicodedata.category(c) != "Mn")
     return re.sub(r"[^a-z0-9]+", " ", text).strip()

@@ -43,7 +43,9 @@ Para rehacer una frase mal dicha o narrar capturas sin volver a grabar. Reglas:
 - **Solo la voz de la propia persona**, si confirmó que es suya. Nunca la de terceros, aunque salgan en el video.
 - **Muéstrale el texto exacto y espera su aprobación** antes de generar. Solo hechos y cifras que ella dijo o confirmó.
 - Frases sueltas (máx. 240 caracteres). El cuerpo del video sigue siendo la grabación real; el gancho, si se puede, también.
-- El audio va en `audios` como cualquier otro (paso 4): suena con tarjeta o imagen, nunca sobre la cara.
+- El audio va en `audios` como cualquier otro (paso 4): suena con tarjeta o imagen, nunca sobre la cara. **Si quiere su mismo video con su cara**, usa `doblar`:
+  `python -m app.cli doblar <video> --transcript … --material … --frase voz-1.wav:4:4 --frase voz-2.wav:5:6 --out trabajo/<nombre>-doblado`
+  (cada frase con los segmentos donde dice eso mismo). Después edita `doblado.mp4` con su `transcripcion.json`.
 ```bash
 bash scripts/setup_voz.sh      # solo la primera vez en la sesión: ~6 GB
 python -m app.cli voz "Texto aprobado, con los números en palabras." --video <video> --transcript trabajo/<nombre>/transcripcion.json \
@@ -149,5 +151,6 @@ python -m app.cli process trabajo/<nombre>/original.mp4 \
 - **Nunca publiques nada.** Publicar lo hace el usuario desde la app (modo asistido).
 
 ## Si el usuario pide cambios
+Si es un gusto que vale para otros videos («menos zoom»), agrégalo a `instructions/preferencias.md`: así cada video mejora.
 Edita `plan.json` (otro rango, otro título) y repite el paso 5 con otra carpeta `--export`. No hace falta volver a
 transcribir.

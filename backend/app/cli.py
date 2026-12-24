@@ -30,7 +30,7 @@ from sqlalchemy import func, select
 from app.config import video_config
 from app.database.models import Account, Clip, CostEvent, ProcessingRun, Recording, Script
 from app.database.session import get_sessionmaker
-from app.services import animations, editorial, media, queue, transcription
+from app.services import animations, editorial, media, queue, transcription, voice_clone
 from app.services.learning import recommendations, run_learning
 from app.services.material import load_library, set_library
 from app.services.retention import cleanup
@@ -91,7 +91,9 @@ def _export(db, rid, outdir: Path) -> list[str]:
         for a in qc.get("audios") or []:
             pos = "abre el video" if a["antes_del_tramo"] is None else f"antes del tramo {a['antes_del_tramo'] + 1}"
             lines.append(f"{'**Voz clonada con IA**' if a.get('voz_ia') else 'Audio aparte'} `{a['file']}` ({a['seconds']} s, {pos}): «{a['text']}»")
-        if any(a.get("voz_ia") for a in qc.get("audios") or []):
+        if qc.get("voz_ia"):
+            lines.append("**Doblado: toda la voz es la voz clonada con IA de la persona**")
+        if voice_clone.in_report(qc):
             lines.append("\n> ⚠ **Antes de publicar, activa la etiqueta de contenido generado con IA** (TikTok e Instagram).\n")
         hc = qc.get("hook_clip")
         if hc:
@@ -194,6 +196,30 @@ def cmd_voice(args) -> int:
         print(json.dumps(voice_clone.generate(args.texto, Path(args.video), segments, *args.muestra, Path(args.out)),
                          ensure_ascii=False, indent=2))
     except (voice_clone.VoiceError, media.MediaError, OSError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def cmd_dub(args) -> int:
+    """El mismo video, con la cara de la persona, y su voz clonada en vez del audio grabado."""
+    from app.services import dubbing
+
+    try:
+        segments = transcription.SavedTranscriber(args.transcript).result.segments
+        audios = load_library(Path(args.material), transcribe=True).audios
+        phrases = []
+        for item in args.frase:
+            name, first, last = item.rsplit(":", 2)
+            if name not in audios:
+                raise dubbing.DubError(f"No está {name} en {args.material}")
+            phrases.append((audios[name], int(first), int(last)))
+        out = Path(args.out)
+        out.mkdir(parents=True, exist_ok=True)
+        result, info = dubbing.dub(Path(args.video), segments, phrases, out / "doblado.mp4")
+        transcription.save_transcript(result, out / "transcripcion.json")
+        print(json.dumps({**info, "video": str(out / "doblado.mp4"), "segments": [s.text for s in result.segments]}, ensure_ascii=False, indent=2))
+    except (dubbing.DubError, media.MediaError, OSError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     return 0
@@ -426,6 +452,13 @@ def main(argv: list[str] | None = None) -> int:
                     help="segmentos bien transcritos y sin ruido que sumen 5–20 s")
     vz.add_argument("--out", required=True, help="p. ej. trabajo/<nombre>/materiales/voz-1.wav")
     vz.add_argument("--autorizado", action="store_true", help="la persona confirmó que es su voz y aprobó el texto")
+    db_ = sub.add_parser("doblar", help="el mismo video con la cara de la persona y su voz clonada en vez de la grabada")
+    db_.add_argument("video")
+    db_.add_argument("--transcript", required=True)
+    db_.add_argument("--material", required=True, help="carpeta con los audios hechos con `voz`")
+    db_.add_argument("--frase", action="append", required=True, metavar="AUDIO:PRIMERO:ÚLTIMO",
+                     help="audio y segmentos donde la persona dice esa misma frase; se repite, en orden")
+    db_.add_argument("--out", required=True, help="carpeta de salida (doblado.mp4 y transcripcion.json)")
     rp = sub.add_parser("reporte", help="mezcla de temas publicada vs meta, consultas y ventas por tema")
     rp.add_argument("--dias", type=int, default=7)
     rp.add_argument("--json", action="store_true")
@@ -479,6 +512,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_doctor()
     elif args.cmd == "voz":
         return cmd_voice(args)
+    elif args.cmd == "doblar":
+        return cmd_dub(args)
     elif args.cmd == "capture":
         extra = ["--width", str(args.width), "--height", str(args.height), "--scale", str(args.scale),
                  "--wait", str(args.wait), "--scroll", str(args.scroll)]

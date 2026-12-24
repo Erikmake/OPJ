@@ -23,7 +23,7 @@ from app.database.models import (
     ScriptCard,
     Transcript,
 )
-from app.services import cost_tracker, media
+from app.services import cost_tracker, media, voice_clone
 from app.services.clip_selector import validate_proposals
 from app.services.editorial import content_hash, get_editorial, prompt_bundle, trimmed_words
 from app.services.glossary import apply_corrections
@@ -125,7 +125,7 @@ def _auto_approve(db: Session, rec: Recording) -> None:
     if not auto:
         return
     for clip in db.scalars(select(Clip).where(Clip.recording_id == rec.id, Clip.status == "pending_review")):
-        if any(a.get("voz_ia") for a in (clip.qc_report or {}).get("audios") or []):
+        if voice_clone.in_report(clip.qc_report):
             continue  # la etiqueta de IA la activa una persona al publicar
         approve_clip(db, clip, [a.id for a in auto])
 
@@ -289,6 +289,7 @@ def _process(db: Session, rec: Recording, storage, workdir: Path) -> None:
                 report["screen_texts"] = screen_texts([*p.overlays, *((i["card"] or {}) for i in cut.inserts)])
                 report["style"] = p.style
                 report["voice_only"] = p.voice_only
+                report["voz_ia"] = voice_clone.synthetic_text(src) is not None  # grabación doblada
                 report["zooms"] = len(p.zooms)
             clip.duration = result.duration
             clip.qc_report = report
