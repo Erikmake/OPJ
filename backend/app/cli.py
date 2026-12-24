@@ -27,6 +27,7 @@ from pathlib import Path
 
 from sqlalchemy import func, select
 
+from app.config import video_config
 from app.database.models import Account, Clip, CostEvent, ProcessingRun, Recording, Script
 from app.database.session import get_sessionmaker
 from app.services import editorial, media, queue, transcription
@@ -104,10 +105,14 @@ def _export(db, rid, outdir: Path) -> list[str]:
 
 
 def cmd_process(files: list[str], transcript: str | None = None, plan: str | None = None,
-                export: str | None = None, material: str | None = None) -> int:
+                export: str | None = None, material: str | None = None, draft: bool = False) -> int:
+    if draft and not export:
+        print("--borrador se usa con --export", file=sys.stderr)
+        return 1
     if (transcript or plan or export) and len(files) != 1:
         print("--transcript, --plan y --export se usan con un solo video", file=sys.stderr)
         return 1
+    keep_engine = False
     # los audios aparte se transcriben antes de fijar la transcripción guardada del video
     library = load_library(material) if material else None
     set_library(library)
@@ -117,11 +122,18 @@ def cmd_process(files: list[str], transcript: str | None = None, plan: str | Non
         provider = editorial.PlanFileEditorial(plan, library)
         segs = transcription.get_transcriber().transcribe(Path(files[0]), 0).segments
         try:  # se valida antes de encolar: un plan mal escrito no debe entrar en reintentos
-            provider.plan(segs, 0)
+            decided = provider.plan(segs, 0)
         except editorial.PlanFileError as exc:
             print(f"Plan inválido: {exc}", file=sys.stderr)
             return 1
         editorial.set_editorial(provider)
+        if draft and any(c.style == "demo" for c in decided.clips):
+            keep_engine = True
+    if draft:  # mismos cortes, voz y textos, en tamaño chico y sin animaciones (demo sí las necesita)
+        cfg = video_config()
+        cfg["output"].update(draft_width=540, preset="ultrafast", maxrate="2M", bufsize="4M")
+        if not keep_engine:
+            cfg["style"]["engine"] = "ass"
     storage = get_storage()
     with get_sessionmaker()() as db:
         ids = []
@@ -193,7 +205,6 @@ def cmd_doctor() -> int:
     """Revisa que la máquina pueda editar: FFmpeg y sus filtros, modelo de ruido, fuentes y librerías."""
     import importlib.util
 
-    from app.config import video_config
     from app.services import audio_enhance
 
     cfg = video_config()
@@ -363,6 +374,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--plan", help="plan.json escrito por el agente (proveedor editorial `agente`)")
     p.add_argument("--export", help="carpeta donde dejar clip-N.mp4 y textos.md")
     p.add_argument("--material", help="carpeta con audios grabados aparte e imágenes que el plan puede usar")
+    p.add_argument("--borrador", action="store_true", help="vista previa rápida: 540 px y gráficos simples (no publicar)")
     t = sub.add_parser("transcribe")
     t.add_argument("video")
     t.add_argument("--out", required=True)
@@ -419,7 +431,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         run_forever()
     elif args.cmd == "process":
-        return cmd_process(args.files, args.transcript, args.plan, args.export, args.material)
+        return cmd_process(args.files, args.transcript, args.plan, args.export, args.material, args.borrador)
     elif args.cmd == "transcribe":
         return cmd_transcribe(args.video, args.out, args.material)
     elif args.cmd == "cleanup":

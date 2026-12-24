@@ -19,23 +19,29 @@ const chunkWords = (words: Word[], per: number) => {
   return out;
 };
 
+// Bloques ya calculados por el programa (captions.chunk_words): cantidad de palabras de cada uno.
+const bySizes = (words: Word[], sizes: number[]) => {
+  let at = 0;
+  return sizes.map((n) => words.slice(at, (at += n))).filter((c) => c.length > 0);
+};
+
 type Props = {
-  words: Word[]; bottom?: number; uppercase?: boolean; perChunk?: number;
+  words: Word[]; bottom?: number; uppercase?: boolean; perChunk?: number; chunks?: number[];
   mode?: 'karaoke' | 'clean'; color?: string; emphasis?: string[]; names?: string[];
 };
 
 const keySet = (list?: string[]) => new Set((list || []).flatMap((s) => s.split(/\s+/)).map(normWordKey).filter(Boolean));
 
-export const Captions: React.FC<Props> = ({words, bottom = 430, uppercase = true, perChunk = 3, mode = 'karaoke', color = '#fff', emphasis, names}) => {
+export const Captions: React.FC<Props> = ({words, bottom = 430, uppercase = true, perChunk = 3, chunks: sizes, mode = 'karaoke', color = '#fff', emphasis, names}) => {
   const frame = useCurrentFrame();
   const {fps} = useVideoConfig();
   const t = frame / fps;
   const clean = mode === 'clean';
-  const chunks = React.useMemo(() => chunkWords(words, perChunk), [words, perChunk]);
+  const chunks = React.useMemo(() => (sizes ? bySizes(words, sizes) : chunkWords(words, perChunk)), [words, perChunk, sizes]);
   const emph = React.useMemo(() => keySet(emphasis), [emphasis]);
   const nameSet = React.useMemo(() => keySet(names), [names]);
   const idx = chunks.findIndex((c, i) => {
-    const end = i + 1 < chunks.length ? chunks[i + 1][0][0] : c[c.length - 1][1] + 0.4;
+    const end = Math.min(i + 1 < chunks.length ? chunks[i + 1][0][0] : Infinity, c[c.length - 1][1] + 0.4);
     return t >= c[0][0] && t < end;
   });
   if (idx < 0) return null;
@@ -68,6 +74,7 @@ export const Captions: React.FC<Props> = ({words, bottom = 430, uppercase = true
       </div>
     );
   }
+  const size = Math.min(86, 1290 / Math.max(1, chunk.map((w) => w[2]).join(' ').length));  // una palabra muy larga se achica
   return (
     <div style={{...wrap, gap: '0px 40px', transform: `translateY(${(1 - enter) * 30}px) scale(${0.88 + 0.12 * enter})`}}>
       {chunk.map((w, i) => {
@@ -75,7 +82,7 @@ export const Captions: React.FC<Props> = ({words, bottom = 430, uppercase = true
         const pop = active ? spring({frame: frame - Math.round(w[0] * fps), fps, config: {damping: 10, stiffness: 260, mass: 0.5}}) : 1;
         const text = w[2].replace(/[,.;:]$/, '');
         return (
-          <span key={i} style={{fontFamily: FONT, fontWeight: 900, fontSize: 86, lineHeight: 1.12, display: 'inline-block',
+          <span key={i} style={{fontFamily: FONT, fontWeight: 900, fontSize: size, lineHeight: 1.12, display: 'inline-block',
             textTransform: uppercase ? 'uppercase' : 'none', letterSpacing: '-0.5px', color: active ? YELLOW : '#fff',
             transform: `scale(${active ? 1 + 0.08 * pop : 1})`, ...strokeText(14)}}>
             {text}

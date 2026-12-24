@@ -51,8 +51,49 @@ def remap_words(segments: list[Segment], timeline: list[Interval], speed: float 
                 e = last.out_start + last.length
             if e - s < 0.05:
                 e = s + 0.05
-            words.append(Word(s / speed, e / speed, w.word))
+            words.append(Word(s / speed, e / speed, w.word, last=w is seg.words[-1]))
     return words
+
+
+# Palabras que no deben cerrar un bloque: quedan colgando de la frase siguiente.
+_DANGLING = {"a", "al", "con", "de", "del", "el", "en", "es", "la", "las", "lo", "los", "mi", "no", "o", "para", "por", "que",
+             "se", "si", "su", "sus", "tu", "un", "una", "y", "e"}
+
+
+def _ends_phrase(w: Word) -> bool:
+    return w.last or w.word[-1:] in ".,;:?!"
+
+
+def chunk_words(words: list[Word], per_chunk: int, max_chars: int = 15) -> list[list[Word]]:
+    """Bloques de subtítulos que caben en una línea: se cortan en pausas, puntuación y fin de frase, y no dejan un
+    artículo o preposición colgando al final."""
+    chunks: list[list[Word]] = []
+    cur: list[Word] = []
+
+    def close(keep: list[Word]) -> None:
+        nonlocal cur
+        if cur:
+            chunks.append(cur)
+        cur = keep
+
+    for i, w in enumerate(words):
+        if cur and (len(cur) >= per_chunk or len(" ".join(x.word for x in [*cur, w])) > max_chars):
+            tail: list[Word] = []
+            while len(cur) > 1 and cur[-1].word.lower() in _DANGLING and len(tail) < max(1, per_chunk - 1) \
+                    and len(" ".join(x.word for x in [cur[-1], *tail, w])) <= max_chars:
+                tail.insert(0, cur.pop())
+            close(tail)
+        cur.append(w)
+        nxt = words[i + 1] if i + 1 < len(words) else None
+        if nxt is None or _ends_phrase(w) or nxt.start - w.end > 0.3:
+            close([])
+            # la frase no termina en una palabra suelta si puede acompañarla la última del bloque anterior
+            if len(chunks) > 1 and len(chunks[-1]) == 1 and len(chunks[-2]) > 2 and not _ends_phrase(chunks[-2][-1]) \
+                    and chunks[-1][0].start - chunks[-2][-1].end <= 0.3 \
+                    and chunks[-2][-2].word.lower() not in _DANGLING \
+                    and len(f"{chunks[-2][-1].word} {chunks[-1][0].word}") <= max_chars:
+                chunks[-1].insert(0, chunks[-2].pop())
+    return chunks
 
 
 def _ts(t: float) -> str:
@@ -88,7 +129,7 @@ def build_ass(words: list[Word], cfg: dict, width: int, height: int, extra_style
         "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
     lines = []
-    chunks = [words[i:i + per_chunk] for i in range(0, len(words), per_chunk)]
+    chunks = chunk_words(words, per_chunk)
     for ci, chunk in enumerate(chunks):
         chunk_end = chunk[-1].end
         if ci + 1 < len(chunks):

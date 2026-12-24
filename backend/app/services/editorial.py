@@ -125,6 +125,7 @@ class EditorialPlan:
     reasoning: str
     clips: list[ClipProposal] = field(default_factory=list)
     provider: str = ""
+    corrections: list[dict] = field(default_factory=list)  # transcripción: [{segment, word, count, text}]
     usage: dict = field(default_factory=dict)  # tokens para registro de costos
 
 
@@ -342,6 +343,15 @@ class _ClipModel(BaseModel):
     instagram: _CopyModel
 
 
+class _CorrectionModel(BaseModel):
+    """Palabras mal transcritas: cambia lo que se lee en los subtítulos, nunca lo que se oye."""
+
+    segment: int
+    word: int  # primera palabra a corregir (desde 0)
+    count: int = 1  # cuántas palabras de la transcripción se reemplazan
+    text: str
+
+
 class _PlanModel(BaseModel):
     director: str
     subject: str
@@ -351,6 +361,7 @@ class _PlanModel(BaseModel):
     editorial_decision: str
     reasoning: str
     clips: list[_ClipModel]
+    corrections: list[_CorrectionModel] = []
 
 
 def system_prompt() -> str:
@@ -406,6 +417,11 @@ def system_prompt() -> str:
         "- `hook` es la frase literal del gancho hablado (la del `hook_clip`, ya recortada).\n"
         "- `hook_type`: pregunta | error_comun | cifra | historia | opinion | afirmacion.\n"
         "- `narrative_structure`: problema_solucion | historia | lista | opinion | explicacion.\n"
+        "- `corrections` (al nivel de `clips`): palabras mal transcritas dentro de los tramos elegidos, "
+        "`[{\"segment\": N, \"word\": k, \"count\": 2, \"text\": \"idea de negocio\"}]` (`word` desde 0; `count` = cuántas palabras "
+        "se reemplazan). Solo cambia lo que se lee: escribe lo que la persona dijo de verdad, nunca una versión mejorada. "
+        "Si no estás seguro de lo que dijo (sobre todo una cifra), no lo corrijas: evita ese tramo o avísalo en `reasoning`. "
+        "`drop_*_words` y `at_word` siguen usando la numeración original.\n"
         "- Títulos, descripciones y hashtags en español, siguiendo el manual de voz; adapta el tono a cada plataforma."
     )
 
@@ -433,7 +449,8 @@ def _to_plan(p: _PlanModel, provider: str, usage: dict) -> EditorialPlan:
         ))
     director = p.director if p.director in director_names() else "observador"
     return EditorialPlan(director, p.subject, p.central_idea, p.target_audience, p.hook,
-                         p.editorial_decision, p.reasoning, clips, provider, usage)
+                         p.editorial_decision, p.reasoning, clips, provider,
+                         [c.model_dump() for c in p.corrections], usage)
 
 
 class ClaudeEditorial:
@@ -656,6 +673,21 @@ def validate_clip_models(clips: list[_ClipModel], n_segments: int, segments: lis
             _validate_new_overlay(k, o, library, c.style)
 
 
+def validate_corrections(corrections: list[_CorrectionModel], segments: list[Segment]) -> None:
+    used: set[tuple[int, int]] = set()
+    for c in corrections:
+        n = len(segments[c.segment].words) if 0 <= c.segment < len(segments) else 0
+        if c.count < 1 or c.word < 0 or c.word + c.count > n:
+            raise PlanFileError(f"Corrección fuera de la transcripción: segmento {c.segment}, palabra {c.word}, "
+                                f"cantidad {c.count} (el segmento tiene {n} palabras)")
+        if not c.text.strip():
+            raise PlanFileError(f"La corrección del segmento {c.segment} no tiene `text`")
+        spot = {(c.segment, c.word + i) for i in range(c.count)}
+        if spot & used:
+            raise PlanFileError(f"Hay dos correcciones sobre la misma palabra del segmento {c.segment}")
+        used |= spot
+
+
 class PlanFileEditorial:
     """Lee el plan que escribió el agente de Claude Code (mismo formato JSON que la salida de la API)."""
 
@@ -673,6 +705,7 @@ class PlanFileEditorial:
         except ValidationError as exc:
             raise PlanFileError(f"El plan {self.path} no tiene el formato esperado: {exc}") from exc
         validate_clip_models(p.clips, len(segments), segments, self.library)
+        validate_corrections(p.corrections, segments)
         return _to_plan(p, self.name, {})
 
 
@@ -681,7 +714,7 @@ def plan_template() -> dict:
     copy = {"title": "…", "description": "…", "hashtags": ["#…"]}
     return {
         "director": director_names()[0], "subject": "…", "central_idea": "…", "target_audience": "…", "hook": "…",
-        "editorial_decision": "publish", "reasoning": "…",
+        "editorial_decision": "publish", "reasoning": "…", "corrections": [],
         "clips": [{"first_segment": 3, "last_segment": 20, "ranges": [[3, 8], [14, 20]], "audios": [], "style": "hablado",
                    "hook_clip": {"segment": 17, "drop_start_words": 0, "drop_end_words": 0},
                    "hook_overlay": {"kicker": "…", "text": "…", "highlight": "…"},

@@ -19,6 +19,7 @@ from app.services.overlays import (IMAGE_CARD_H, IMAGE_CARD_W, TimedOverlay, bui
                                    build_overlay_scene, default_seconds, overlay_window)
 from app.services.styles import resolve_style, zoom_expression, zoom_filter
 from app.services.transcription import Segment, Word
+from app.services.voice_activity import voice_map
 
 log = logging.getLogger(__name__)
 
@@ -40,7 +41,7 @@ class RenderResult:
 def keep_intervals(src: Path, start: float, end: float, cfg: dict) -> list[tuple[float, float]]:
     if not cfg.get("enabled", True):
         return [(start, end)]
-    silences = media.detect_silences(src, start, end, cfg["noise_db"], cfg["min_silence"])
+    silences = voice_map(src).silences(start, end, float(cfg["min_silence"]))
     gap = float(cfg.get("keep_gap", 0.18)) / 2
     keep, cursor = [], start
     for s, e in silences:
@@ -142,6 +143,11 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
         add_cards(i)
         for ka, kb in (keep_intervals(src, a, b, sil_cfg) if has_audio else [(a, b)]):
             pieces.append({"kind": "face", "a": ka, "b": kb, "len": kb - ka})
+    for pc in pieces:  # cada pieza dura un número exacto de cuadros: imagen, voz y subtítulos no se desfasan
+        pc["n"] = max(1, round(pc["len"] * fps))
+        pc["len"] = pc["n"] / fps
+        if pc["kind"] != "card":
+            pc["b"] = pc["a"] + pc["len"]
     t = 0.0
     timeline = []  # solo el cuerpo (tramos con tu audio original): sirve para ubicar subtítulos y gráficos
     for pc in pieces:
@@ -150,7 +156,7 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
             timeline.append(Interval(pc["a"], pc["b"], t))
         t += pc["len"]
     total = t
-    open_len = opener[1] - opener[0] if opener else 0.0
+    open_len = next((pc["len"] for pc in pieces if pc["kind"] == "opener"), 0.0)
 
     # el recorte por palabra deja fuera palabras de los segmentos (p. ej. «Ya que»): no deben salir en los subtítulos
     def _inside(w, spans_):
@@ -175,8 +181,8 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
     # 3. Encuadre vertical
     src_w, src_h = probe.display_size
     fw, fh = (splan.layout["face"]["w"], splan.layout["face"]["h"]) if splan.demo else (W, H)
-    crop = compute_crop(src, start, end, src_w, src_h, fw, fh, bool(cfg["framing"].get("face_tracking")),
-                        int(cfg["framing"].get("sample_frames", 12)))
+    crop = compute_crop(src, spans, src_w, src_h, fw, fh,
+                        {**cfg["framing"], **({"max_zoom": 1.0} if splan.demo else {})})
 
     # 4. Subtítulos + gancho + gráficos + tarjetas (tiempos del video final, ya acelerado)
     ass_path = workdir / f"{name}.ass"
@@ -242,11 +248,19 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
             ass_path.write_text(build_ass(words, cfg["captions"], W, H, extra_style, extra_events), encoding="utf-8")
 
     # 5. Grafo de filtros. Entrada con búsqueda rápida al inicio; los tramos se expresan relativos a `start`.
-    face_pieces = [pc for pc in pieces if pc["kind"] in ("face", "opener")]
-    start = min([start] + [pc["a"] for pc in face_pieces])
-    end = max([end] + [pc["b"] for pc in face_pieces])
-    inputs = ["-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(src)]
-    n_in = 1
+    #    El gancho lleva su propia entrada: si compartiera la del cuerpo, FFmpeg tendría que guardar en memoria todos los
+    #    cuadros anteriores a él (~0,1 GB por segundo de distancia).
+    inputs: list[str] = []
+    n_in = 0
+    for kind in ("face", "opener"):
+        group = [pc for pc in pieces if pc["kind"] == kind]
+        if not group:
+            continue
+        t_in = max(0.0, min(pc["a"] for pc in group))
+        inputs += ["-ss", f"{t_in:.3f}", "-t", f"{max(pc['b'] for pc in group) - t_in + 0.2:.3f}", "-i", str(src)]
+        for pc in group:
+            pc["src_idx"], pc["t_in"] = n_in, t_in
+        n_in += 1
     for pc in pieces:
         if pc["kind"] != "card":
             continue
@@ -257,11 +271,19 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
             pc["i_idx"] = n_in
             inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{pc['len']:.3f}", "-i", str(pc["ins"].image)]
             n_in += 1
-    vfit = (f"crop={crop.w}:{crop.h}:{crop.x}:{crop.y},scale={fw}:{fh}:flags=lanczos,setsar=1,fps={fps},format=yuv420p")
+    vfit = (f"crop={crop.w}:{crop.h}:{crop.x}:{crop.y},scale={fw}:{fh}:flags=lanczos{media.sdr_filter(probe)},"
+            "setsar=1,format=yuv420p")
     if splan.demo:  # la cara va en un marco sobre un fondo liso; Remotion redondea las esquinas
         bg = splan.layout["bg"].lstrip("#")
         vfit += f",pad={W}:{H}:{splan.layout['face']['x']}:{splan.layout['face']['y']}:color=0x{bg}"
     afit = f"aresample={int(out_cfg['audio_rate'])},aformat=sample_fmts=fltp:channel_layouts=stereo"
+
+    def exact_audio(pc: dict) -> str:
+        """Mismo largo que la imagen, con un fundido mínimo para que el corte no haga «clic»."""
+        samples = round(pc["n"] * int(out_cfg["audio_rate"]) / fps)
+        return (f"apad=whole_len={samples},atrim=end_sample={samples},afade=t=in:d=0.006,"
+                f"afade=t=out:st={max(0.0, pc['len'] - 0.006):.4f}:d=0.006")
+
     parts, labels, a_parts, a_labels = [], [], [], []
     for j, pc in enumerate(pieces):
         if pc["kind"] == "card":
@@ -269,24 +291,23 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
             if pc.get("i_idx") is not None:
                 parts.append(f"[{pc['i_idx']}:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
                              f"eq=brightness=-0.3:saturation=0.9,setsar=1,fps={fps},format=yuv420p,"
-                             f"trim=duration={L:.3f},setpts=PTS-STARTPTS[v{j}]")
+                             f"tpad=stop_mode=clone:stop_duration=0.5,trim=end_frame={pc['n']},setpts=PTS-STARTPTS[v{j}]")
             else:
-                parts.append(f"color=c=0x14121C:s={W}x{H}:r={fps}:d={L:.3f},format=yuv420p,setsar=1[v{j}]")
+                parts.append(f"color=c=0x14121C:s={W}x{H}:r={fps},trim=end_frame={pc['n']},format=yuv420p,setsar=1[v{j}]")
             subs = []
             for m, (ka, kb) in enumerate(pc["keep"]):
                 a_parts.append(f"[{pc['a_idx']}:a]atrim=start={ka:.3f}:end={kb:.3f},asetpts=PTS-STARTPTS,{afit}[a{j}_{m}]")
                 subs.append(f"[a{j}_{m}]")
-            if len(subs) == 1:
-                a_parts.append(f"{subs[0]}anull[a{j}]")
-            else:
-                a_parts.append(f"{''.join(subs)}concat=n={len(subs)}:v=0:a=1[a{j}]")
+            join = f"{''.join(subs)}concat=n={len(subs)}:v=0:a=1," if len(subs) > 1 else subs[0]
+            a_parts.append(f"{join}{exact_audio(pc)}[a{j}]")
             labels.append(f"[v{j}][a{j}]")
             a_labels.append(f"[a{j}]")
             continue
-        ra, rb = pc["a"] - start, pc["b"] - start
-        parts.append(f"[0:v]trim=start={ra:.3f}:end={rb:.3f},setpts=PTS-STARTPTS,{vfit}[v{j}]")
+        ra, rb, si = pc["a"] - pc["t_in"], pc["b"] - pc["t_in"], pc["src_idx"]
+        parts.append(f"[{si}:v]trim=start={ra:.4f}:end={rb:.4f},setpts=PTS-{ra:.4f}/TB,fps={fps}:start_time=0,"
+                     f"tpad=stop_mode=clone:stop_duration=0.5,trim=end_frame={pc['n']},{vfit}[v{j}]")
         if has_audio:
-            a_parts.append(f"[0:a]atrim=start={ra:.3f}:end={rb:.3f},asetpts=PTS-STARTPTS,{afit}[a{j}]")
+            a_parts.append(f"[{si}:a]atrim=start={ra:.4f}:end={rb:.4f},asetpts=PTS-STARTPTS,{afit},{exact_audio(pc)}[a{j}]")
             labels.append(f"[v{j}][a{j}]")
             a_labels.append(f"[a{j}]")
         else:
@@ -314,7 +335,7 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
     zoom_spans.sort()
     zoom_spans = [z for i, z in enumerate(zoom_spans) if i == 0 or z[0] >= zoom_spans[i - 1][1]]  # sin solaparse
     if zoom_spans:
-        parts.append(f"[{last}]{zoom_filter(zoom_expression(zoom_spans), W, H)}[vzoom]")
+        parts.append(f"[{last}]{zoom_filter(zoom_expression(zoom_spans), W, H, crop.face_x, crop.face_y)}[vzoom]")
         last = "vzoom"
     for k, (spec, w_start, w_end) in enumerate(image_wins):  # imágenes subidas, antes de los textos
         inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{w_end - w_start + 0.5:.3f}", "-i", str(spec["path"])]
@@ -325,10 +346,13 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
         last = f"vi{k}"
     if layer_path is not None:  # el decodificador libvpx-vp9 conserva la transparencia (el nativo la pierde)
         inputs += ["-c:v", "libvpx-vp9", "-i", str(layer_path)]
-        parts.append(f"[{last}][{n_in}:v]overlay=format=auto:eof_action=pass[vout]")
+        parts.append(f"[{last}][{n_in}:v]overlay=format=auto:eof_action=pass[vfull]")
         n_in += 1
     else:
-        parts.append(f"[{last}]" + (f"ass={ass_path.as_posix()}" if cfg["captions"].get("enabled", True) else "null") + "[vout]")
+        parts.append(f"[{last}]" + (f"ass={ass_path.as_posix()}" if cfg["captions"].get("enabled", True) else "null") + "[vfull]")
+    # borrador: mismo montaje, exportado en tamaño reducido
+    pw = int(out_cfg.get("draft_width") or W)
+    parts.append(f"[vfull]scale={pw}:{round(H * pw / W / 2) * 2}[vout]" if pw != W else "[vfull]null[vout]")
 
     # 6. Voz: limpieza + ritmo + nivelación; volumen exacto con loudnorm en dos pasadas
     loudness: dict = {}
@@ -370,7 +394,9 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error", *inputs,
         "-filter_complex", ";".join(parts), "-map", "[vout]", "-map", "[aout]",
         "-c:v", out_cfg.get("video_codec", "libx264"), "-preset", out_cfg.get("preset", "medium"),
-        "-crf", str(out_cfg.get("crf", 20)), "-profile:v", "high", "-pix_fmt", "yuv420p", "-r", str(fps),
+        "-crf", str(out_cfg.get("crf", 20)),
+        *(["-maxrate", str(out_cfg["maxrate"]), "-bufsize", str(out_cfg.get("bufsize", out_cfg["maxrate"]))]
+          if out_cfg.get("maxrate") else []), "-profile:v", "high", "-pix_fmt", "yuv420p", "-r", str(fps),
         "-c:a", out_cfg.get("audio_codec", "aac"), "-b:a", out_cfg.get("audio_bitrate", "160k"), "-ac", "2",
         "-t", f"{final_total:.3f}", "-movflags", "+faststart", "-map_metadata", "-1", str(output),
     ]

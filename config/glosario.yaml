@@ -1,0 +1,29 @@
+# Vocabulario de Nike: ayuda a transcribir bien los subtítulos. Agrega aquí lo que veas mal escrito.
+#
+# terms: palabras y nombres que suelen decirse; orientan a Whisper (no se insertan si no se dicen).
+# replacements: errores ya vistos -> forma correcta. Se aplican solos al transcribir, sin distinguir mayúsculas
+#   ni puntuación. Solo frases que nunca serían correctas tal cual: no se revisa el contexto.
+terms:
+  - remates judiciales
+  - crowdfunding
+  - idea de negocio
+  - recaudar fondos
+  - inscripción y lanzamiento
+  - corretaje de propiedades
+  - geolocalización
+  - informes pre-remate
+  - rentabilidad
+  - martillero
+  - vale vista
+  - tribunal
+  - licitaciones
+  - Mercado Público
+  - Compra Ágil
+  - Oportunidad Judicial
+  - Cerebro Colectivo
+  - Licitación Pro
+
+replacements:
+  retaudar: recaudar
+  club fondi: crowdfunding
+  prerremates: pre-remate

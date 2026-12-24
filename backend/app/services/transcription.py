@@ -20,6 +20,7 @@ class Word:
     start: float
     end: float
     word: str
+    last: bool = False  # última palabra de su frase (corta el bloque de subtítulos)
 
 
 @dataclass
@@ -107,12 +108,13 @@ class FakeTranscriber:
 
 
 def _decode_audio(path: Path, rate: int = 16000):  # pragma: no cover - solo con faster-whisper
-    """Audio mono 16 kHz con FFmpeg: evita depender de la versión de PyAV que trae faster-whisper."""
+    """Audio mono 16 kHz con volumen parejo (se entiende mejor una voz grabada baja), con FFmpeg: evita depender de la versión de PyAV que trae faster-whisper."""
     import subprocess
 
     import numpy as np
 
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", str(rate),
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vn",
+                          "-af", "highpass=f=90,dynaudnorm=f=250:g=15:m=30", "-ac", "1", "-ar", str(rate),
                           "-f", "s16le", "-"], check=True, capture_output=True).stdout
     return np.frombuffer(raw, np.int16).astype(np.float32) / 32768.0
 
@@ -128,14 +130,17 @@ class FasterWhisperTranscriber:
         self.model = WhisperModel(model, device=device, compute_type=compute_type)
 
     def transcribe(self, path: Path, duration: float) -> TranscriptResult:  # pragma: no cover - modelo real
+        from app.services import glossary
+
         segments, info = self.model.transcribe(
-            _decode_audio(path), language="es", word_timestamps=True, vad_filter=True, beam_size=5
+            _decode_audio(path), language="es", word_timestamps=True, vad_filter=True, beam_size=5,
+            initial_prompt=glossary.prompt()
         )
         out = []
         for s in segments:
             words = [Word(w.start, w.end, w.word.strip()) for w in (s.words or []) if w.word.strip()]
             out.append(Segment(s.start, s.end, s.text.strip(), words))
-        return TranscriptResult(info.language or "es", out, self.name)
+        return TranscriptResult(info.language or "es", glossary.apply_replacements(out), self.name)
 
 
 class SavedTranscriber:

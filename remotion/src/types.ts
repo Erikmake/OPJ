@@ -42,7 +42,7 @@ export type OverlayProps = {
   hook: Hook | null;
   items: Item[];
   cards: FullCard[];
-  captions: {enabled: boolean; bottom?: number; uppercase?: boolean; perChunk?: number; mode?: 'karaoke' | 'clean';
+  captions: {enabled: boolean; bottom?: number; uppercase?: boolean; perChunk?: number; chunks?: number[]; mode?: 'karaoke' | 'clean';
     color?: string; emphasis?: string[]; names?: string[]};
   layout?: Layout | null; // estilo demo: escenario arriba y cara en marco abajo
   zoneY?: number; // arriba de la franja de gráficos

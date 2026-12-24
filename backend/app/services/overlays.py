@@ -8,6 +8,7 @@ franja superior (`zone_y`, por defecto 300 px) y los subtítulos abajo, así no 
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from app.services.captions import _clean, _ts
@@ -303,6 +304,8 @@ def parse_number(text: str) -> tuple[float, int] | None:
     t = "".join(ch for ch in str(text).strip() if ch.isdigit() or ch in ".,")
     if not t or not any(ch.isdigit() for ch in t):
         return None
+    if re.fullmatch(r"\d{1,3}([.,])\d{3}(\1\d{3})+", t):  # «250.000.000»: varios separadores iguales son siempre miles
+        return float(re.sub(r"[.,]", "", t)), 0
     if "." in t and "," in t:  # «1.234,5»: el punto separa miles y la coma los decimales
         t = t.replace(".", "").replace(",", ".")
     elif "," in t:

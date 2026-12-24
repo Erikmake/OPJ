@@ -85,27 +85,16 @@ def probe(path: Path) -> ProbeResult:
     )
 
 
-_SIL_START = re.compile(r"silence_start: (-?[\d.]+)")
-_SIL_END = re.compile(r"silence_end: (-?[\d.]+)")
+HDR_TRANSFERS = ("arib-std-b67", "smpte2084")  # HLG (iPhone, muchos Android) y PQ (HDR10)
 
 
-def detect_silences(path: Path, start: float, end: float, noise_db: float, min_silence: float) -> list[tuple[float, float]]:
-    """Silencios dentro de [start, end], en tiempos absolutos del archivo."""
-    proc = subprocess.run(
-        [
-            "ffmpeg", "-hide_banner", "-nostats", "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(path),
-            "-vn", "-af", f"silencedetect=noise={noise_db}dB:d={min_silence}", "-f", "null", "-",
-        ],
-        capture_output=True, text=True, timeout=600,
-    )
-    out = proc.stderr
-    starts = [float(x) for x in _SIL_START.findall(out)]
-    ends = [float(x) for x in _SIL_END.findall(out)]
-    result = []
-    for i, s in enumerate(starts):
-        e = ends[i] if i < len(ends) else end - start
-        result.append((max(0.0, s) + start, min(e + start, end)))
-    return result
+def sdr_filter(p: ProbeResult) -> str:
+    """Filtros que llevan un video HDR a color normal (BT.709). Vacío si el original no es HDR."""
+    v = next((s for s in p.raw.get("streams", []) if s.get("codec_type") == "video"), {})
+    if v.get("color_transfer") not in HDR_TRANSFERS:
+        return ""
+    return (",zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=mobius:desat=0,"
+            "zscale=t=bt709:m=bt709:r=tv")
 
 
 def gray_frame_stats(path: Path, t: float, w: int = 36, h: int = 64) -> tuple[float, float]:

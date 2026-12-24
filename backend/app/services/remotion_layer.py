@@ -12,6 +12,7 @@ import subprocess
 from pathlib import Path
 
 from app.config import REPO_ROOT
+from app.services.captions import chunk_words
 
 REMOTION_DIR = REPO_ROOT / "remotion"
 
@@ -46,6 +47,7 @@ def build_props(scene: dict, words: list, total: float, cfg: dict, plan=None, em
             for it in scene.get("items", []):
                 if it["type"] != "image":
                     it["top"] = st["y"] + max(0, (st["h"] - _estimated_height(it)) // 2)
+    captions["chunks"] = [len(c) for c in chunk_words(words, captions["perChunk"])]  # mismos bloques que en ASS
     return {
         "total": round(total, 3),
         "words": [[round(w.start, 3), round(w.end, 3), w.word] for w in words],

@@ -64,11 +64,11 @@ def zoom_expression(zooms: list[tuple[float, float, float]], ramp: float = 0.28)
     return "1+" + "+".join(terms) if terms else "1"
 
 
-def zoom_filter(expr: str, W: int, H: int) -> str:
-    """Cadena de FFmpeg que acerca el cuadro según `expr` y recorta al tamaño original (ancla un poco arriba: la cara)."""
+def zoom_filter(expr: str, W: int, H: int, fx: float = 0.5, fy: float = 0.28) -> str:
+    """Cadena de FFmpeg que acerca el cuadro según `expr` y recorta al tamaño original. `fx`, `fy`: centro de la cara (0–1)."""
     z = f"({expr})"
     return (f"scale=w='trunc({W}*{z}/2)*2':h='trunc({H}*{z}/2)*2':eval=frame:flags=bilinear,"
-            f"crop={W}:{H}:'(iw-{W})/2':'(ih-{H})*0.28'")
+            f"crop={W}:{H}:'(iw-{W})*{fx:.3f}':'(ih-{H})*{fy:.3f}'")
 
 
 @lru_cache(maxsize=32)

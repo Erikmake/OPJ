@@ -247,7 +247,7 @@ def test_selector_trims_words_inside_a_range():
     segs = [seg(0, 6, "ya que en chile se rematan mil propiedades"), seg(10, 20), seg(20, 36)]
     c = validate_proposals([prop([(0, 2)], trims=[(2, 0)])], segs, 40.0)[0]
     en = segs[0].words[2].start
-    assert c.spans[0][0] == pytest.approx(en - 0.15, abs=0.01), "el tramo empieza en «en», sin «Ya que»"
+    assert c.spans[0][0] == pytest.approx(en - 0.05, abs=0.01), "empieza en «en»; un margen mayor dejaría oír «que»"
 
 
 def test_hook_clip_becomes_an_opener_outside_the_body():
@@ -256,7 +256,7 @@ def test_hook_clip_becomes_an_opener_outside_the_body():
     hc = {"segment": 9, "drop_start_words": 0, "drop_end_words": 4}
     c = validate_proposals([prop([(0, 4)], hook_clip=hc)], segs, 120.0)[0]
     assert c.opener_segment == 9 and 89.9 <= c.opener[0] < 100
-    assert c.opener[1] - c.opener[0] == pytest.approx(4 * 1.25 + 0.16, abs=0.05), "solo las 4 primeras palabras"
+    assert c.opener[1] - c.opener[0] == pytest.approx(4 * 1.25, abs=0.05), "solo las 4 primeras palabras, sin invadir las vecinas"
     assert c.ranges == [(0, 4)], "el cuerpo no cambia: sigue desde el principio"
 
 
