@@ -1,0 +1,2 @@
+- `icons.json`: íconos de Lucide 1.96.0 (https://lucide.dev), licencia ISC, © 2026 Lucide Icons and Contributors.
+- `chile.json`: contornos de Natural Earth 1:50m (dominio público), vía `world-atlas` 2.0.2.

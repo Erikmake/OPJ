@@ -30,7 +30,7 @@ from sqlalchemy import func, select
 from app.config import video_config
 from app.database.models import Account, Clip, CostEvent, ProcessingRun, Recording, Script
 from app.database.session import get_sessionmaker
-from app.services import editorial, media, queue, transcription
+from app.services import animations, editorial, media, queue, transcription
 from app.services.learning import recommendations, run_learning
 from app.services.material import load_library, set_library
 from app.services.retention import cleanup
@@ -59,6 +59,7 @@ def cmd_transcribe(video: str, out: str, material: str | None = None) -> int:
         + json.dumps(editorial.plan_template(), ensure_ascii=False, indent=2)
         + "\n```\n\n---\n\n" + editorial.system_prompt()
         + "\n\n---\n\n# Grabación\n" + editorial.format_segments(result.segments, info.duration) + "\n"
+        + ((("\n---\n\n" + tips) if (tips := animations.advice(result.segments)) else ""))
         + (("\n---\n\n" + lib.brief()) if lib and lib.brief() else "")
     )
     (outdir / "para_el_agente.md").write_text(brief, encoding="utf-8")

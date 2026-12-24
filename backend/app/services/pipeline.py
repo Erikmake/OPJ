@@ -80,7 +80,7 @@ def screen_texts(items: list[dict]) -> list[str]:
                      if isinstance(v.get(k), (str, int, float)) and str(v[k]).strip()]
             if parts:
                 out.append(" ".join(parts))
-            for k in ("items", "bars", "left", "right"):
+            for k in ("items", "bars", "left", "right", "points", "places", "scenes"):
                 walk(v.get(k))
         elif isinstance(v, list):
             for x in v:

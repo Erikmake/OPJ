@@ -21,6 +21,7 @@ from typing import Protocol
 from pydantic import BaseModel, ValidationError
 
 from app.config import INSTRUCTIONS_DIR, directors_config, get_settings, video_config
+from app.services import animations
 from app.services.transcription import Segment
 
 
@@ -270,7 +271,7 @@ class _SideModel(BaseModel):
 
 
 class _OverlayModel(BaseModel):
-    type: str  # stat | bars | list | label | counter | compare | image | cta
+    type: str  # stat | bars | list | label | counter | compare | image | cta | flow | timeline | ring | icon | map
     at_segment: int  # el gráfico aparece cuando empieza este segmento (debe estar dentro de los tramos elegidos)
     at_word: int = 0  # palabra del segmento en la que entra (0 = al inicio del segmento); sincroniza con lo que se dice
     seconds: float = 0.0  # duración en pantalla; 0 = automática
@@ -289,6 +290,11 @@ class _OverlayModel(BaseModel):
     motion: str = "zoom_in"  # image: zoom_in | zoom_out | pan | none
     callout: list[float] = []  # image (estilo demo): [x, y, ancho, alto] entre 0 y 1; recuadro amarillo que resalta esa zona
     meta: str = ""  # cta: dato corto bajo el título (p. ej. «14:22»); solo si la persona lo dijo
+    icon: str = ""  # icon: el ícono; también adorna stat y counter a pantalla completa
+    icons: list[str] = []  # flow: un ícono por paso (opcional)
+    points: list[_SideModel] = []  # timeline: 2 a 4 hitos (`value` = cuándo, `label` = qué pasa)
+    places: list[str] = []  # map: ciudades que se nombraron (config/mapa.yaml); vacío = todo Chile
+    full: bool = False  # a pantalla completa: tapa la cara con una transición y sigue tu audio
 
 
 class _ZoomModel(BaseModel):
@@ -304,6 +310,12 @@ class _HookClipModel(BaseModel):
     drop_end_words: int = 0  # palabras que se quitan al final
 
 
+class _SceneModel(_OverlayModel):
+    """Animación a pantalla completa mientras suena un audio aparte. `at_word` cuenta las palabras de ese audio."""
+
+    at_segment: int = 0  # no se usa
+
+
 class _CardModel(BaseModel):
     """Lo que se ve mientras suena un audio aparte (no sale la cara): imagen de fondo y/o texto grande."""
 
@@ -311,6 +323,7 @@ class _CardModel(BaseModel):
     kicker: str = ""
     text: str = ""
     highlight: str = ""
+    scenes: list[_SceneModel] = []  # animaciones que se suceden mientras suena el audio (en vez del texto quieto)
 
 
 class _AudioModel(BaseModel):
@@ -410,6 +423,12 @@ def system_prompt() -> str:
         "`motion` zoom_in/zoom_out/pan/none; `text` = pie de foto). Solo cifras que la persona dijo.\n"
         "`image` también puede llevar `callout` ([x, y, ancho, alto] entre 0 y 1; solo `demo`) y `cta` es el cierre (`title`, `text`, "
         "`file` opcional, `meta` opcional). Cada gráfico admite `at_word` (palabra del segmento en la que entra, desde 0).\n"
+        "Animaciones nuevas: `flow` (proceso: `items` 2–4 pasos, `icons` opcional), `timeline` (`points` 2–4 con `value` = cuándo y `label`), "
+        "`ring` (`value` 0–100 y `label`), `icon` (`icon` + `text`) y `map` (Chile: `places` nombrados o vacío, `value`, `label`; pide `full`). "
+        "`\"full\": true` muestra cualquiera a pantalla completa con transición (tapa la cara, sigue la voz; máx. "
+        f"{animations.MAX_FULL}). En un audio aparte, `card.scenes` es una lista de estas animaciones que se suceden mientras suena "
+        "(`at_word` = palabra del audio en que entra cada una). Cuándo usar cada una: manual de ganchos y gráficos, sección 3c. "
+        f"Íconos: {', '.join(animations.icon_names())}. Lugares del mapa: {', '.join(animations.places())}.\n"
         "- `style`: `hablado` (por defecto: cara completa, subtítulos grandes), `dinamico` (cara completa con subtítulos limpios, "
         "`zooms` = primeros planos `[{\"at_segment\": N, \"at_word\": k, \"seconds\": 2.5, \"scale\": 1.18}]`, `emphasis` = palabras con marcador "
         "y `names` = nombres propios en cursiva) o `demo` (escenario con capturas e imágenes arriba y la cara en un marco abajo; sin `zooms`). "
@@ -465,8 +484,8 @@ class ClaudeEditorial:
 
     def plan(self, segments: list[Segment], duration: float) -> EditorialPlan:
         """El plan pasa por las mismas reglas que el del chat. Si no las cumple, se pide una corrección (una sola vez)."""
-        base = format_segments(segments, duration) + (
-            "\n\nNo hay materiales subidos: no uses `audios`, gráficos de tipo `image` ni el estilo `demo`.")
+        base = format_segments(segments, duration) + "\n\n" + animations.advice(segments) + (
+            "\nNo hay materiales subidos: no uses `audios`, gráficos de tipo `image` ni el estilo `demo`.")
         user, usage = base, {"input_tokens": 0, "output_tokens": 0}
         for attempt in (1, 2):
             response = self._ask(user)
@@ -526,12 +545,46 @@ def _check_hook_words(k: int, where: str, words: list, *, hook: bool) -> None:
 
 
 VIDEO_STYLES = ("hablado", "dinamico", "demo")
-OVERLAY_TYPES = ("stat", "bars", "list", "label", "counter", "compare", "image", "cta")
+OVERLAY_TYPES = ("stat", "bars", "list", "label", "counter", "compare", "image", "cta", *animations.NEW_TYPES)
+
+
+def _is_empty(o: _OverlayModel) -> bool:
+    return ((o.type == "stat" and not o.value) or (o.type == "bars" and not o.bars)
+            or (o.type == "list" and not o.items) or (o.type == "label" and not o.text))
+
+
+def _validate_scenes(k: int, a: _AudioModel, clip) -> None:
+    """Animaciones que se ven mientras suena un audio aparte."""
+    if not a.card.scenes:
+        return
+    where = f"Clip {k}: las `scenes` del audio `{a.file}`"
+    if a.at_segment is None:
+        raise PlanFileError(f"{where} no se usan en el audio que abre el video: ahí se ve el `hook_overlay`")
+    if len(a.card.scenes) > 6:
+        raise PlanFileError(f"{where} admiten hasta 6 animaciones")
+    words, last = len(clip.words), -1
+    for s in a.card.scenes:
+        if s.type not in OVERLAY_TYPES or s.type in ("image", "cta"):
+            raise PlanFileError(f"{where} no admiten `{s.type}` (las imágenes van en `card.image`)")
+        if _is_empty(s) or len(s.items) > 4 or len(s.bars) > 4:
+            raise PlanFileError(f"{where}: `{s.type}` no tiene contenido o pasa de 4 elementos")
+        if not last < s.at_word < max(1, words):
+            raise PlanFileError(f"{where}: `at_word` debe ir en aumento y ser menor que {words} (palabras del audio)")
+        last = s.at_word
+        _validate_new_overlay(k, s.model_copy(update={"full": True}), None)
 
 
 def _validate_new_overlay(k: int, o: _OverlayModel, library, style: str = "hablado") -> None:
     """Gráficos animados (counter, compare) e imágenes subidas por la persona (image)."""
     where = f"`{o.type}` en el segmento {o.at_segment}"
+    issue = animations.problem(o.model_dump())
+    if issue:
+        raise PlanFileError(f"Clip {k}: el gráfico {where}: {issue}")
+    if o.full and (o.type in ("image", "cta") or style == "demo"):
+        raise PlanFileError(f"Clip {k}: `full` no se usa con `{o.type}` en el estilo `{style}` (en `demo` el escenario ya es grande; "
+                            "las imágenes usan `mode: fullscreen`)")
+    if o.type == "map" and not o.full and style != "demo":
+        raise PlanFileError(f"Clip {k}: el mapa no cabe en la franja de arriba: usa `\"full\": true` o el estilo `demo`")
     if o.type == "counter":
         from app.services.overlays import parse_number
 
@@ -593,8 +646,9 @@ def _validate_audios(k: int, c: _ClipModel, raw: list[list[int]], library) -> No
         if a.at_segment in seen_points:
             raise PlanFileError(f"Clip {k}: hay dos audios en el mismo punto (segmento {a.at_segment})")
         seen_points.add(a.at_segment)
-        if a.at_segment is not None and not (a.card.text.strip() or a.card.image):
-            raise PlanFileError(f"Clip {k}: el audio `{a.file}` necesita `card.text` o `card.image`: no sale la cara mientras suena")
+        _validate_scenes(k, a, clip)
+        if a.at_segment is not None and not (a.card.text.strip() or a.card.image or a.card.scenes):
+            raise PlanFileError(f"Clip {k}: el audio `{a.file}` necesita `card.text` o `card.image` (o `card.scenes`): no sale la cara mientras suena")
         if a.at_segment is None:
             if not (1.0 <= clip.duration <= 6.0):
                 raise PlanFileError(f"Clip {k}: el audio de gancho `{a.file}` dura {clip.duration:.1f} s; debe durar entre 1 y 6 s "
@@ -672,10 +726,12 @@ def validate_clip_models(clips: list[_ClipModel], n_segments: int, segments: lis
             if segments is not None and not (0 <= z.at_word < max(1, len(segments[z.at_segment].words))):
                 raise PlanFileError(f"Clip {k}: `at_word` {z.at_word} del primer plano no existe en el segmento {z.at_segment} "
                                     f"(tiene {len(segments[z.at_segment].words)} palabras)")
+        if sum(o.full for o in c.overlays) > animations.MAX_FULL:
+            raise PlanFileError(f"Clip {k}: máximo {animations.MAX_FULL} gráficos a pantalla completa (`full`): la cara es la protagonista")
         for o in c.overlays:
             if o.type not in OVERLAY_TYPES:
                 raise PlanFileError(f"Clip {k}: tipo de gráfico desconocido `{o.type}` "
-                                    "(usa stat, bars, list, label, counter, compare, image o cta)")
+                                    f"(usa {', '.join(OVERLAY_TYPES)})")
             if o.at_segment not in inside:
                 raise PlanFileError(f"Clip {k}: el gráfico `{o.type}` apunta al segmento {o.at_segment}, que no está en los tramos elegidos")
             if segments is not None and not (0 <= o.at_word < max(1, len(segments[o.at_segment].words))):
@@ -683,9 +739,7 @@ def validate_clip_models(clips: list[_ClipModel], n_segments: int, segments: lis
                                     f"(tiene {len(segments[o.at_segment].words)} palabras; cuenta desde 0)")
             if len(o.items) > 4 or len(o.bars) > 4:
                 raise PlanFileError(f"Clip {k}: un gráfico admite como máximo 4 elementos")
-            empty = ((o.type == "stat" and not o.value) or (o.type == "bars" and not o.bars)
-                     or (o.type == "list" and not o.items) or (o.type == "label" and not o.text))
-            if empty:
+            if _is_empty(o):
                 raise PlanFileError(f"Clip {k}: el gráfico `{o.type}` en el segmento {o.at_segment} no tiene contenido")
             _validate_new_overlay(k, o, library, c.style)
 

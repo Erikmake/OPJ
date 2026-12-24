@@ -1,10 +1,12 @@
 import React from 'react';
 import {interpolate, spring, useCurrentFrame, useVideoConfig} from 'remotion';
+import {Icon} from './Icon';
+import {FullCtx} from './Scene';
 import {AccentBar, FONT, INK, YELLOW, fitSize, fmtNumber, panelStyle} from './theme';
 import {Item} from './types';
 
 /** Marco con entrada (baja con rebote) y salida (se desvanece). El cuadro 0 es el inicio del gráfico (Sequence). */
-const Panel: React.FC<{seconds: number; top: number; pad?: string; left?: number; width?: number; children: React.ReactNode}> = ({
+export const Panel: React.FC<{seconds: number; top: number; pad?: string; left?: number; width?: number; children: React.ReactNode}> = ({
   seconds, top, pad = '44px 56px 46px 76px', left = 90, width, children,
 }) => {
   const f = useCurrentFrame();
@@ -12,6 +14,14 @@ const Panel: React.FC<{seconds: number; top: number; pad?: string; left?: number
   const end = Math.round(seconds * fps);
   const enter = spring({frame: f, fps, config: {damping: 15, stiffness: 150, mass: 0.8}});
   const out = interpolate(f, [end - 8, end], [1, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
+  if (React.useContext(FullCtx)) {
+    return (
+      <div style={{position: 'absolute', top: 250, height: 1060, left: 60, right: 60, display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: out,
+        transform: `translateY(${(1 - enter) * 70}px) scale(${0.92 + 0.08 * enter})`}}>
+        <div style={{maxWidth: 940}}>{children}</div>
+      </div>
+    );
+  }
   return (
     <div style={{position: 'absolute', top, left, ...(width ? {width} : {right: 90}), opacity: out,
       transform: `translateY(${(1 - enter) * -60}px) scale(${0.85 + 0.15 * enter})`}}>
@@ -23,8 +33,11 @@ const Panel: React.FC<{seconds: number; top: number; pad?: string; left?: number
   );
 };
 
-const Title: React.FC<{text?: string}> = ({text}) =>
-  text ? <div style={{fontFamily: FONT, fontWeight: 800, fontSize: 42, color: YELLOW, marginBottom: 24}}>{text}</div> : null;
+export const Title: React.FC<{text?: string}> = ({text}) =>
+{
+  const full = React.useContext(FullCtx);
+  return text ? <div style={{fontFamily: FONT, fontWeight: 800, fontSize: full ? 62 : 42, color: YELLOW, marginBottom: full ? 56 : 24, lineHeight: 1.1}}>{text}</div> : null;
+};
 
 const Label: React.FC<{text?: string; delay?: number}> = ({text, delay = 14}) => {
   const f = useCurrentFrame();
@@ -42,8 +55,13 @@ const BigValue: React.FC<{text: string; maxW: number; base?: number}> = ({text, 
     fontSize: fitSize(text, maxW, [base, 130, 112, 96, 84, 72], 1, 0.66), whiteSpace: 'nowrap'}}>{text}</span>
 );
 
+/** Ícono sobre la cifra: solo a pantalla completa (en la franja no cabe). */
+const TopIcon: React.FC<{name?: string}> = ({name}) => (React.useContext(FullCtx) && name
+  ? <div style={{marginBottom: 36}}><Icon name={name} size={220} color="#fff" delay={3} stroke={1.8} /></div> : null);
+
 export const Stat: React.FC<{it: Item; top: number; seconds: number}> = ({it, top, seconds}) => (
   <Panel top={top} seconds={seconds}>
+    <TopIcon name={it.icon} />
     <BigValue text={it.value || ''} maxW={880} />
     <Label text={it.label} />
   </Panel>
@@ -61,6 +79,7 @@ export const Counter: React.FC<{it: Item; top: number; seconds: number}> = ({it,
   const size = fitSize(full, 880, [150, 130, 112, 96, 84, 72], 1, 0.66);
   return (
     <Panel top={top} seconds={seconds}>
+      <TopIcon name={it.icon} />
       <span style={{fontFamily: FONT, fontWeight: 900, lineHeight: 1, color: YELLOW, letterSpacing: '-3px', fontSize: size, whiteSpace: 'nowrap',
         fontVariantNumeric: 'tabular-nums'}}>{shown}</span>
       <Label text={it.label} />
@@ -146,8 +165,9 @@ export const Compare: React.FC<{it: Item; top: number; seconds: number}> = ({it,
   const sides = [it.left, it.right];
   const vs = spring({frame: f - 6, fps, config: {damping: 10, stiffness: 220, mass: 0.6}});
   const titleH = it.title ? 76 : 0;
+  const full = React.useContext(FullCtx);
   return (
-    <div style={{position: 'absolute', top, left: 90, right: 90, opacity: out}}>
+    <div style={{position: 'absolute', top: full ? 560 : top, left: full ? 60 : 90, right: full ? 60 : 90, opacity: out}}>
       {it.title ? (
         <div style={{height: titleH, display: 'flex', justifyContent: 'center'}}>
           <div style={{fontFamily: FONT, fontWeight: 800, fontSize: 38, color: YELLOW, background: 'rgba(10,12,24,.92)', borderRadius: 999,

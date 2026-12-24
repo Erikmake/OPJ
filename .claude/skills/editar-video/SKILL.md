@@ -98,13 +98,14 @@ Genera `transcripcion.json` y `para_el_agente.md`. Avísale al usuario cuánto t
 - **Imágenes subidas:** si la persona subió imágenes (sin audio o con él), úsalas como `overlays` de tipo `image`
   (`file`, `mode`: `fullscreen` tapa la cara y sigue su audio, `card` marco arriba con la cara visible; `motion`; `text`).
   No siempre habrá imágenes ni audios: usa solo lo que exista. Además puedes usar las animaciones del programa: `counter`
-  (cifra que sube), `compare` (A contra B), `stat`, `bars`, `list`, `label`. Alterna tipos; no repitas el mismo.
+  (cifra que sube), `compare` (A contra B), `stat`, `bars`, `list`, `label`, `flow` (proceso), `timeline`, `ring` (porcentaje),
+  `icon` y `map` (Chile). Elige con la tabla de la sección 3c del manual y las «Oportunidades de animación» del encargo. Alterna tipos.
 - **Estilo (`style`), lo eliges tú según el contenido** (manual de ganchos y gráficos, sección 4): `hablado` (cara completa, el de siempre),
   `dinamico` (cara completa con subtítulos limpios, `zooms` y gráficos más seguidos) o `demo` (escenario con capturas + cara en un marco;
   paso 2c). Si no hay material para `demo`, usa `dinamico`. Anota estilo y motivo en `reasoning`. `at_word` hace que un gráfico entre en
   la palabra exacta que se dice; `cta` cierra con «tutorial / enlace en mi perfil» si el video lleva una invitación.
 - **Gancho en pantalla y gráficos son obligatorios** (manual de ganchos y gráficos, dentro de `para_el_agente.md`):
-  `hook_overlay` (~7 palabras que dicen lo mismo que el gancho hablado) y 3–6 `overlays` (`stat`, `bars`, `list`, `label`, `counter`, `compare`, `image`, `cta`)
+  `hook_overlay` (~7 palabras que dicen lo mismo que el gancho hablado) y 3–6 `overlays` (`stat`, `bars`, `list`, `label`, `counter`, `compare`, `flow`, `timeline`, `ring`, `icon`, `map`, `image`, `cta`)
   con `at_segment` dentro de los tramos (en `demo` uno cada ~2–4 s, atado a la palabra con `at_word`). Solo cifras que la persona dijo; si la transcripción de una cifra es
   dudosa, no la muestres y avísale al usuario.
 - **Ficha del guionista:** si lo grabado corresponde a una ficha de `trabajo/guiones/` (mismo gancho o mismo tema),

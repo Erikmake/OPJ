@@ -103,6 +103,11 @@ Se muestran en la franja superior, sin tapar la cara ni los subtítulos. Máximo
 | `counter` | Una cifra que **sube animada** desde 0 (más llamativa que `stat`) | `value` numérico («1.000», «250», «2,5»), `prefix` («$»), `suffix` («millones», «%»), `label`, `seconds` ≈ 3,5 |
 | `compare` | Dos valores frente a frente (antes/después, con/sin) | `title`, `left` y `right` con `value` y `label`, `seconds` ≈ 4 |
 | `image` | Una **imagen del material** (foto, mapa, captura de pantalla) con movimiento suave | `file` (nombre exacto), `mode`, `motion`, `text` (pie de foto), `callout` (solo `demo`), `seconds` ≈ 3 |
+| `flow` | **Proceso**: pasos unidos por flechas que se dibujan | `title`, `items` (2–4 pasos de hasta 32 letras), `icons` (uno por paso, opcional) |
+| `timeline` | **Línea de tiempo**: la barra avanza de hito en hito | `title`, `points: [{value: "2013", label: "mi primera propiedad"}]` (2–4) |
+| `ring` | **Porcentaje** en un anillo que se llena | `value` (0–100, solo número), `label` |
+| `icon` | Un **ícono que se dibuja** con una frase corta | `icon` (nombre de la lista del encargo), `text` |
+| `map` | **Mapa de Chile** que se dibuja, con ciudades si se nombraron | `full: true`, `places` (nombradas; vacío = todo el país), `value`, `label` |
 | `cta` | Cierre: tarjeta «tutorial / enlace» con etiqueta de marcador | `title`, `text` («enlace en mi perfil»), `file` (miniatura, opcional), `meta` (p. ej. «14:22», solo si la persona lo dijo), `seconds` ≈ 4 |
 
 Reglas:
@@ -125,6 +130,36 @@ lugar, una foto del bien, una captura del dato. No siempre habrá imágenes ni a
 ### Animaciones que crea el programa (sin subir nada)
 `counter` y `bars` animan la cifra o la barra; `compare` aparece en dos tiempos con «VS»; `list` muestra los puntos uno a uno;
 `stat` y `label` entran con zoom. Alterna tipos para dar variedad: un video de ~50 s suele llevar 3–6 apoyos distintos.
+
+## 3c. Cuándo usar cada animación (decisión del director)
+El encargo trae «Oportunidades de animación»: pistas sacadas de lo que se dijo, segmento por segmento. Decide así:
+
+1. **¿Se entiende igual sin verlo?** Entonces no lleva animación (o solo un `label`).
+2. **¿Qué está diciendo?** Busca la fila que calza:
+
+| Lo que dice la persona | Animación | Cuándo NO |
+|---|---|---|
+| Una cifra que impresiona («mil viviendas al mes») | `counter`; `stat` si trae texto («6 a 14 meses») | Cifra mal transcrita o dudosa |
+| Un porcentaje solo | `ring` | Más de 100 % o un rango: usa `stat` |
+| Dos cifras u opciones frente a frente | `compare`; `bars` con 3–4 valores | Si no están en la misma unidad |
+| «Primero…, después…, al final…» | `flow` | Ideas sueltas que no van en orden: `list` |
+| «Hay cuatro formas de…» | `list`; luego un `icon` o `label` al llegar a cada una | Más de 4 puntos |
+| Años, plazos, antes y ahora | `timeline` | Una sola fecha: `stat` |
+| Chile, regiones, ciudades, «en el mapa» | `map` | Lugar que no nombró. El mapa no muestra propiedades reales: para eso va una captura |
+| Una idea sin cifra que abre un tema | `icon` | Si el ícono no dice nada nuevo: `label` |
+| Muestra una página, un documento o un bien | `image` / estilo `demo` | Sin material real no se simula |
+
+3. **¿Franja o pantalla completa?** Por defecto va en la franja y se ve la cara. `"full": true` tapa la cara con una transición: resérvalo
+   para la idea que más cuesta explicar o el dato central. Máximo 4 por video, de 2,5 a 5 s, y nunca en el gancho ni cuando la
+   persona cuenta algo personal o emotivo (ahí manda su cara).
+4. **Que coincida con la voz:** usa `at_word` para que entre con la palabra clave; mejor un instante antes que después.
+   Una `list` de 4 puntos es alta: si la cara está en primer plano, le tapa la frente; ponla con `full` o di la cantidad con un `stat`.
+5. **Variedad:** no repitas la misma animación dos veces seguidas ni juntes dos pantallas completas sin cara entre medio.
+
+**Audios aparte con animación (`card.scenes`):** mientras suena un audio (grabado o voz clonada) se pueden suceder animaciones a
+pantalla completa en vez de un texto quieto. `at_word` es la palabra del audio en que entra cada una; la primera parte con el audio:
+`"card": {"scenes": [{"type": "map", "at_word": 0, "value": "1.000", "label": "viviendas al mes"}, {"type": "icon", "at_word": 9, "icon": "computador", "text": "Hoy, por Zoom"}]}`
+Cada escena necesita al menos ~2 s de voz. No se usa en el audio que abre el video (ahí va el gancho).
 
 ## 3b. Retención: que el video no se «apague» a la mitad
 - **Un cambio visual cada ~4–6 s**: un gráfico, una etiqueta, una imagen o un cambio de tipo de gráfico. Si pasan más de ~8 s

@@ -221,6 +221,11 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
             if pc["kind"] != "card":
                 continue
             card = dict(pc["ins"].card or {})
+            if card.get("scenes"):  # animaciones atadas a las palabras del audio aparte
+                spoken, tl = pc["ins"].clip.words, build_timeline(pc["keep"], offset=pc["out"])
+                marks = [(sc, map_time(spoken[min(int(sc.get("at_word", 0)), len(spoken) - 1)].start, tl) if spoken else pc["out"])
+                         for sc in card["scenes"]]
+                card["timed_scenes"] = [(sc, at / speed) for sc, at in marks if at is not None]
             if pc["ins"].before_range is None and hook:  # el audio que abre el video muestra el gancho en pantalla
                 hook_card = True
                 card = {**{k: v for k, v in hook.items() if k in ("kicker", "text", "highlight")},
