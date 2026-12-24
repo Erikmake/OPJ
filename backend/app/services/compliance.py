@@ -1,7 +1,7 @@
 """Revisor de cumplimiento: revisa un clip antes de aprobarlo.
 
 Tres controles:
-1. Contenido: reglas de palabras de config/compliance.yaml sobre lo que se dice en el video (texto y gancho)
+1. Contenido: reglas de palabras de config/compliance.yaml sobre lo que se dice en el video (texto y gancho), sus gráficos
    y sobre los textos de publicación de cada plataforma.
 2. Duplicados: un mismo clip va a una sola cuenta por plataforma (config/publishing.yaml).
 3. Estado de la cuenta: incidentes anotados (suspensión, restricción, videos bajados).
@@ -75,6 +75,8 @@ def check_content(db: Session, clip: Clip, platforms: set[str] | None = None) ->
     overlay = (clip.qc_report or {}).get("hook_overlay") or {}
     if isinstance(overlay, dict):
         findings += check_text(" ".join(str(overlay.get(k) or "") for k in ("kicker", "text")), "gancho en pantalla")
+    for shown in (clip.qc_report or {}).get("screen_texts") or []:
+        findings += check_text(shown, "gráficos en pantalla")
     for platform, s in _latest_scripts(db, clip.id, platforms).items():
         caption = "\n".join([s.title or "", s.description or "", " ".join(s.hashtags or [])])
         findings += check_text(caption, f"texto de {platform}")

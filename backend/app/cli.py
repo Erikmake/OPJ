@@ -215,7 +215,7 @@ def cmd_doctor() -> int:
 
     add("ffmpeg y ffprobe", shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None, True,
         "instalar con apt-get install ffmpeg")
-    for flt in ("ass", "loudnorm", "dynaudnorm", "atempo", "alimiter", "afftdn", "highpass", "equalizer", "silencedetect"):
+    for flt in ("ass", "loudnorm", "dynaudnorm", "atempo", "alimiter", "afftdn", "highpass", "equalizer"):
         add(f"filtro {flt}", audio_enhance.ffmpeg_has_filter(flt), True, "FFmpeg sin ese filtro: usa una versión completa")
     model = audio_enhance.rnnoise_model_path(cfg)
     add("filtro arnndn", audio_enhance.ffmpeg_has_filter("arnndn"), False, "sin él se usa solo afftdn")
@@ -228,9 +228,8 @@ def cmd_doctor() -> int:
 
     add("Node + Remotion (gráficos animados)", remotion_layer.available(), False,
         "bash scripts/setup_editor.sh lo instala; sin él se usan los gráficos ASS, más simples")
-    add("códec libvpx-vp9 (capa transparente)", audio_enhance.ffmpeg_has_filter("overlay")
-        and "libvpx-vp9" in subprocess.run(["ffmpeg", "-hide_banner", "-decoders"], capture_output=True, text=True).stdout,
-        False, "FFmpeg sin libvpx-vp9: Remotion no se puede pegar y se usan los gráficos ASS")
+    add("filtro zscale (video HDR de teléfono)", audio_enhance.ffmpeg_has_filter("zscale"), False,
+        "FFmpeg sin zscale: los videos HDR no se podrán convertir a color normal")
     node_has_playwright = bool(shutil.which("node")) and subprocess.run(
         ["node", "-e", "require('playwright')"], capture_output=True,
         env={**os.environ, "NODE_PATH": f"{os.environ.get('NODE_PATH', '')}:/usr/local/lib/node_modules_global:/opt/node-tools/node_modules"},

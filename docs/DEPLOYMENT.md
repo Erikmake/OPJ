@@ -24,12 +24,14 @@ Ver [API_SETUP.md](API_SETUP.md#claude). Sin clave, usa `EDITORIAL_PROVIDER=heur
 
 ## 4. Render (API + trabajador)
 1. https://dashboard.render.com → **New → Blueprint** → conecta el repositorio de GitHub.
-2. Render lee `render.yaml` y crea `videobrain-api` (web) y `videobrain-worker`.
+2. Render lee `render.yaml` y crea `videobrain-api` (web, `Dockerfile`) y `videobrain-worker` (`Dockerfile.worker`: incluye
+   Whisper, la limpieza de ruido y los gráficos animados; pesa ~4 GB y tarda varios minutos en construirse).
 3. Completa las variables marcadas como secretas en ambos servicios:
    `DATABASE_URL`, `API_ADMIN_TOKEN`, `URL_SIGNING_SECRET`, `TOKEN_ENCRYPTION_KEY`, `PUBLIC_BASE_URL`
    (la URL `https://….onrender.com` de la API), `R2_*`, `ANTHROPIC_API_KEY`.
    - `TOKEN_ENCRYPTION_KEY`: `python -m app.cli gen-key`.
    - `API_ADMIN_TOKEN` y `URL_SIGNING_SECRET`: textos aleatorios largos (p. ej. `openssl rand -hex 32`).
+     En producción el sistema no arranca con las claves de ejemplo ni con menos de 16 caracteres.
 4. Abre la URL de la API: verás el panel. Ingresa tu `API_ADMIN_TOKEN`.
 5. `PUBLISHING_MODE` queda en `simulated` hasta terminar la Fase 5.
 

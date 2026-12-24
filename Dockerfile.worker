@@ -1,0 +1,31 @@
+# Trabajador que edita los videos: FFmpeg, Whisper, limpieza de ruido y gráficos animados (Remotion).
+# La API usa el Dockerfile normal, mucho más liviano.
+FROM node:22-bookworm-slim AS remotion
+WORKDIR /remotion
+COPY remotion/package.json remotion/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+FROM python:3.12-slim-bookworm
+# Bibliotecas que necesita el navegador sin ventana de Remotion: https://www.remotion.dev/docs/miscellaneous/linux-dependencies
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core curl ca-certificates \
+      libnss3 libdbus-1-3 libatk1.0-0 libatk-bridge2.0-0 libgbm1 libasound2 libxrandr2 libxkbcommon0 \
+      libxfixes3 libxcomposite1 libxdamage1 libpango-1.0-0 libcairo2 libcups2 \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=remotion /usr/local/bin/node /usr/local/bin/node
+
+WORKDIR /app
+COPY requirements.txt requirements-worker.txt ./
+RUN pip install --no-cache-dir -r requirements-worker.txt
+
+COPY . .
+COPY --from=remotion /remotion/node_modules ./remotion/node_modules
+ENV PYTHONPATH=/app/backend PYTHONUNBUFFERED=1 HF_HOME=/app/models/hf
+
+# Modelos y navegador quedan dentro de la imagen: el trabajador no descarga nada al arrancar
+RUN bash scripts/fetch_rnnoise.sh \
+ && python -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu', compute_type='int8')" \
+ && (cd remotion && node ensure-browser.mjs) \
+ && python -m app.cli doctor
+
+CMD ["python", "-m", "app.cli", "worker"]

@@ -57,6 +57,8 @@ PYTHONPATH=backend uvicorn app.main:app --reload
   repregunta; sin guiones para memorizar). Saca ganchos, tarjetas para hablar e historias nuevas; guarda en
   `trabajo/conversaciones/` y carga con `fichas cargar`.
 - `config/*.yaml` parámetros sin secretos.
+- `Dockerfile` (API, liviano) y `Dockerfile.worker` (edición: Whisper, RNNoise, Node/Remotion). El trabajador tiene 2 GB: la voz
+  se procesa aparte de la imagen en `render_clip` para no agotarlos.
 
 ## Al terminar cada fase, informa
 Archivos creados · funcionalidades · pruebas ejecutadas y resultados · errores pendientes · costos estimados ·
