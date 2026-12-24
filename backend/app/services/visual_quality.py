@@ -20,7 +20,9 @@ def inspect_video(path: Path) -> dict:
     except media.MediaError as exc:
         return {"passed": False, "checks": [{"check": "probe", "ok": False, "detail": str(exc), "blocking": True}]}
 
-    check("resolucion", (p.width, p.height) == (out["width"], out["height"]), f"{p.width}x{p.height}")
+    width = int(out.get("draft_width") or out["width"])  # borrador: más chico, misma proporción
+    height = round(out["height"] * width / out["width"] / 2) * 2
+    check("resolucion", (p.width, p.height) == (width, height), f"{p.width}x{p.height}")
     check("fps", p.fps is not None and abs(p.fps - out["fps"]) < 0.5, f"{p.fps}")
     check("codec_video", p.video_codec == "h264", str(p.video_codec))
     check("codec_audio", p.audio_codec == "aac", str(p.audio_codec))

@@ -33,7 +33,7 @@ export const Overlay: React.FC<OverlayProps> = ({words, hook, items, cards, capt
           <FullCard card={c} />
         </Sequence>
       ))}
-      {captions.enabled && <Captions words={words} bottom={captions.bottom} uppercase={captions.uppercase} perChunk={captions.perChunk}
+      {captions.enabled && <Captions words={words} bottom={captions.bottom} uppercase={captions.uppercase} perChunk={captions.perChunk} chunks={captions.chunks}
         mode={captions.mode} color={captions.color} emphasis={captions.emphasis} names={captions.names} />}
       {hook && <Hook hook={hook} top={demo && layout ? layout.stage.y - 10 : Math.max(100, zoneY - 130)} light={demo} />}
       {items.map((it, i) => {

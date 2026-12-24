@@ -85,6 +85,11 @@ def video_config() -> dict[str, Any]:
 
 
 @lru_cache
+def glossary_config() -> dict[str, Any]:
+    return _load_yaml("glosario.yaml")
+
+
+@lru_cache
 def retention_config() -> dict[str, Any]:
     return _load_yaml("retention.yaml")
 

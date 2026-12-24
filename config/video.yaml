@@ -5,6 +5,8 @@ output:
   fps: 30
   video_codec: libx264
   crf: 20
+  maxrate: 6M             # tope de peso: ~40 MB por minuto (el pasto o el agua no inflan el archivo)
+  bufsize: 12M
   preset: medium          # "veryfast" reduce costo de CPU a cambio de archivos algo más grandes
   audio_codec: aac
   audio_bitrate: 160k
@@ -44,13 +46,16 @@ speed:
 
 silence:
   enabled: true
-  noise_db: -35
+                          # el umbral se adapta solo al ruido y volumen de cada grabación (voice_activity.py)
   min_silence: 0.6        # silencios más largos que esto se recortan
   keep_gap: 0.18          # se deja un respiro natural en cada corte
 
 framing:
   face_tracking: true     # requiere opencv-python-headless (si no está, se centra el encuadre)
   sample_frames: 12
+  face_height: 0.16       # alto deseado de la cara en el cuadro: si se ve más chica, se acerca la imagen…
+  max_zoom: 1.3           # …hasta este tope (más acercamiento = menos nitidez)
+  face_y: 0.44            # altura de la cara en el cuadro (deja libre la franja de gráficos)
 
 # Gancho de los primeros segundos y gráficos (cifras, barras, listas, etiquetas). Ver services/overlays.py.
 overlays:

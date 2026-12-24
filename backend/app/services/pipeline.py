@@ -26,11 +26,13 @@ from app.database.models import (
 from app.services import cost_tracker, media
 from app.services.clip_selector import validate_proposals
 from app.services.editorial import content_hash, get_editorial, prompt_bundle, trimmed_words
+from app.services.glossary import apply_corrections
 from app.services.material import AudioInsert, get_library
 from app.services.storage import get_storage
 from app.services.transcription import Segment, get_transcriber
 from app.services.video_editor import render_clip
 from app.services.visual_quality import inspect_video
+from app.services.voice_activity import align_to_audio
 
 
 def _word_time(segments, seg: int, word: int) -> float:
@@ -146,6 +148,8 @@ def process_recording(db: Session, payload: dict) -> None:
                 cost_tracker.compute_seconds(db, "transcription", st.elapsed, recording_id=rec.id)
             db.commit()
         segments = [Segment.from_dict(s) for s in transcript.segments_json]
+        if probe.audio_codec:
+            segments = align_to_audio(segments, src)
 
         # Limpieza de clips de intentos fallidos anteriores
         for old in db.scalars(select(Clip).where(Clip.recording_id == rec.id,
@@ -174,6 +178,13 @@ def process_recording(db: Session, payload: dict) -> None:
             db.commit()
             return
 
+        # Lo que se lee: transcripción corregida por el plan (los tiempos y la numeración siguen siendo los originales)
+        shown = apply_corrections(segments, plan.corrections)
+        for cut in cuts:
+            said = [w.word for i in cut.segment_indices() for w in shown[i].words
+                    if any(a <= (w.start + w.end) / 2 <= b for a, b in cut.spans)]
+            cut.text = " ".join(said) or cut.text
+
         # 4. Render + control de calidad por clip
         rendered_days = int(retention_config().get("rendered_days", 14))
         for cut in cuts:
@@ -197,12 +208,12 @@ def process_recording(db: Session, payload: dict) -> None:
             try:
                 with _Stage(db, "render", rec.id, clip.id) as st:
                     result = render_clip(
-                        src, probe, cut.start, cut.end, [segments[i] for i in cut.segment_indices()],
+                        src, probe, cut.start, cut.end, [shown[i] for i in cut.segment_indices()],
                         workdir, f"clip-{clip.id}", spans=cut.spans, hook=p.hook_overlay,
                         inserts=[AudioInsert(library.audios[i["file"]], i["before_range"], i["card"],
                                              library.images.get((i["card"] or {}).get("image", "")))
                                  for i in cut.inserts],
-                        opener=cut.opener, opener_segments=[segments[cut.opener_segment]] if cut.opener_segment is not None else None,
+                        opener=cut.opener, opener_segments=[shown[cut.opener_segment]] if cut.opener_segment is not None else None,
                         overlays=[{**o, "at": _word_time(segments, o["at_segment"], o.get("at_word", 0)),
                                    **({"path": str(library.images[o["file"]])}
                                       if o.get("type") in ("image", "cta") and library and o.get("file") in library.images else {})}
@@ -216,6 +227,7 @@ def process_recording(db: Session, payload: dict) -> None:
                     report = inspect_video(result.output)
                     report["removed_silence_seconds"] = round(result.removed_seconds, 2)
                     report["face_found"] = result.crop.face_found
+                    report["face_zoom"] = result.crop.zoom
                     report["ranges"] = [[round(a, 1), round(b, 1)] for a, b in cut.spans]
                     report["speed"] = result.speed
                     report["speech_wpm"] = result.wpm

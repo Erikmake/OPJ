@@ -10,8 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from app.config import video_config
-from app.services.editorial import ClipProposal, trimmed_bounds
-from app.services.transcription import Segment
+from app.services.editorial import ClipProposal, trimmed_bounds, trimmed_words
+from app.services.transcription import Segment, Word
 
 
 @dataclass
@@ -33,6 +33,11 @@ class ClipCut:
         return [i for a, b in self.ranges for i in range(a, b + 1)]
 
 
+def _segment_text(seg: Segment, ds: int, de: int) -> str:
+    """Lo que de verdad se oye del segmento, sin las palabras recortadas."""
+    return " ".join(w.word for w in trimmed_words(seg, ds, de)) if (ds or de) and seg.words else seg.text.strip()
+
+
 def _spans(segments: list[Segment], ranges: list[tuple[int, int]], trims: list[tuple[int, int]]) -> list[tuple[float, float]]:
     out = []
     for (a, b), (ds, de) in zip(ranges, trims):
@@ -42,14 +47,21 @@ def _spans(segments: list[Segment], ranges: list[tuple[int, int]], trims: list[t
     return out
 
 
+def _padded(a: float, b: float, words: list[Word], pad: float, duration: float) -> tuple[float, float]:
+    """Agrega un respiro al tramo sin invadir las palabras vecinas (si no, se oiría un resto de lo que se recortó).
+    Si la palabra anterior va pegada se dejan 50 ms: es peor perder el ataque de la primera sílaba."""
+    before = max((w.end for w in words if w.end <= a + 0.01), default=0.0)
+    after = min((w.start for w in words if w.start >= b - 0.01), default=duration)
+    return max(0.0, a - min(pad, max(0.05, a - before))), min(duration, b + min(pad, max(0.0, after - b)))
+
+
 def _opener(p: ClipProposal, segments: list[Segment], duration: float) -> tuple[tuple[float, float] | None, int | None]:
     hc = p.hook_clip
     if not hc or not (0 <= int(hc.get("segment", -1)) < len(segments)):
         return None, None
     idx = int(hc["segment"])
     a, b = trimmed_bounds(segments[idx], int(hc.get("drop_start_words", 0)), int(hc.get("drop_end_words", 0)))
-    # margen mínimo: no se comen el inicio de la primera palabra ni el final de la última
-    return (max(0.0, a - 0.04), min(duration, b + 0.12)), idx
+    return _padded(a, b, [w for s in segments for w in s.words], 0.12, duration), idx
 
 
 def validate_proposals(proposals: list[ClipProposal], segments: list[Segment], duration: float,
@@ -61,6 +73,7 @@ def validate_proposals(proposals: list[ClipProposal], segments: list[Segment], d
     # la aceleración permite que entre más material del original en el máximo final
     limit = float(cc["max_duration"]) * (float(speed_cfg.get("max", 1.0)) if speed_cfg.get("enabled", True) else 1.0)
     n = len(segments)
+    words = [w for s in segments for w in s.words]
     cuts: list[ClipCut] = []
     used: list[tuple[int, int]] = []
     for p in proposals:
@@ -107,13 +120,14 @@ def validate_proposals(proposals: list[ClipProposal], segments: list[Segment], d
         if any(not (rb < a or ra > b) for ra, rb in ranges for a, b in used):
             continue  # se solapa con otro clip ya aceptado
         base = _spans(segments, ranges, trims)
-        spans = [(max(0.0, a - pad), min(duration, b + pad)) for a, b in base]
+        spans = [_padded(a, b, words, pad, duration) for a, b in base]
         # dos tramos casi pegados no deben solaparse por el margen
         for i in range(1, len(spans)):
             if spans[i][0] < spans[i - 1][1]:
                 mid = (base[i - 1][1] + base[i][0]) / 2
                 spans[i - 1], spans[i] = (spans[i - 1][0], mid), (mid, spans[i][1])
-        text = " ".join(s.text.strip() for a, b in ranges for s in segments[a:b + 1])
+        text = " ".join(_segment_text(segments[i], ds if i == a else 0, de if i == b else 0)
+                        for (a, b), (ds, de) in zip(ranges, trims) for i in range(a, b + 1))
         cuts.append(ClipCut(p, ranges[0][0], ranges[-1][1], spans[0][0], spans[-1][1], text, ranges, spans,
                             opener, opener_idx, inserts()))
         used += ranges

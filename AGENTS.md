@@ -41,6 +41,8 @@ PYTHONPATH=backend uvicorn app.main:app --reload
   `compliance.py` revisor de cumplimiento al aprobar (reglas en `config/compliance.yaml`, un clip por plataforma,
   incidentes de cuentas); `business.py` consultas/ventas por video, fichas del guionista y reporte de mezcla de temas
   (`topics` en `config/directors.yaml`). Comandos: `reporte`, `consulta`, `fichas`, `incidente`.
+- `backend/app/services/voice_activity.py` pausas y límites reales de cada palabra (corrige a Whisper); `glossary.py` +
+  `config/glosario.yaml` vocabulario y errores de transcripción; `process --borrador` da una vista previa rápida.
 - `backend/app/integrations/` plataformas (simulada, TikTok, Instagram).
 - `backend/app/services/styles.py` estilos de video que elige el director (`hablado`, `dinamico`, `demo`); `scripts/capture.mjs`
   (comando `capture`) saca capturas de páginas públicas como material del estilo `demo`.

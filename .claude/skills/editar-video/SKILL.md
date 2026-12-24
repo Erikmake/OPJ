@@ -95,6 +95,11 @@ Genera `transcripcion.json` y `para_el_agente.md`. Avísale al usuario cuánto t
 - **Ficha del guionista:** si lo grabado corresponde a una ficha de `trabajo/guiones/` (mismo gancho o mismo tema),
   pon su código en `"card"` del clip (p. ej. `"card": "G-20261210-07"`). Así el analista sabe qué temas e historias
   traen vistas y consultas. Si no corresponde a ninguna, déjalo vacío; nunca adivines.
+- **Subtítulos (`corrections`):** lee la transcripción de los tramos elegidos y corrige lo mal escrito
+  (`{"segment": N, "word": k, "count": 2, "text": "…"}`). Escribe lo que se dijo, no una versión mejorada; si dudas de una cifra o
+  nombre, pregunta o evita el tramo. Si el error se repite entre videos, agrégalo a `config/glosario.yaml`.
+- **Muletillas:** recorta «ya», «y…» al final de los tramos con `[primero, último, quitar_inicio, quitar_final]` (puedes partir un
+  tramo en dos para quitarlas del medio).
 - Escribe `trabajo/<nombre>/plan.json` con el formato del ejemplo (solo JSON válido). Si nada vale la pena,
   `editorial_decision: "discard"` y `clips: []`, y explícale al usuario por qué.
 - La voz (ruido, viento, volumen −14 LUFS) y el ritmo (~185 palabras/min) los ajusta el programa solo; no los decidas.
@@ -105,6 +110,8 @@ python -m app.cli process trabajo/<nombre>/original.mp4 \
   --transcript trabajo/<nombre>/transcripcion.json --plan trabajo/<nombre>/plan.json --export salida/<nombre> \
   [--material trabajo/<nombre>/materiales]
 ```
+- Con `--borrador` sale en ~20 s una vista previa chica y con gráficos simples: úsala para revisar cortes, voz y textos antes del final
+  (la versión final de ~50 s tarda ~4 min). El borrador no se publica.
 - Si dice `Plan inválido`, corrige el JSON y repite.
 - Revisa en la salida que el clip tenga `qc_passed: true`. Si falló, lee `qc_report` y dilo con claridad.
 - Verifica el resultado tú mismo con cuadros: el gancho debe verse en el segundo 1, y el audio del gancho (`hook_clip` en `textos.md`) debe ser la afirmación limpia; los gráficos, en su momento:
