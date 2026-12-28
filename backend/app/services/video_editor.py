@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.config import REPO_ROOT, video_config
-from app.services import audio_enhance, media, remotion_layer
+from app.services import audio_enhance, media, remotion_layer, stabilization
 from app.services.captions import Interval, build_ass, build_timeline, map_time, remap_words
 from app.services.material import AudioInsert
 from app.services.framing import Crop, compute_crop
@@ -37,6 +37,7 @@ class RenderResult:
     wpm: float = 0.0
     loudness: dict = field(default_factory=dict)  # medición de la 1.ª pasada de volumen y objetivo
     overlays_drawn: int = 0
+    stabilization: dict = field(default_factory=dict)  # temblor medido y si se corrigió
 
 
 def keep_intervals(src: Path, start: float, end: float, cfg: dict) -> list[tuple[float, float]]:
@@ -140,13 +141,13 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
 
     add_cards(None)
     if opener:
-        pieces.append({"kind": "opener", "a": opener[0], "b": opener[1], "len": opener[1] - opener[0]})
+        pieces.append({"kind": "opener", "span": opener, "a": opener[0], "b": opener[1], "len": opener[1] - opener[0]})
     for i, (a, b) in enumerate(spans):
         add_cards(i)
         if voice_only:
             continue
         for ka, kb in (keep_intervals(src, a, b, sil_cfg) if has_audio else [(a, b)]):
-            pieces.append({"kind": "face", "a": ka, "b": kb, "len": kb - ka})
+            pieces.append({"kind": "face", "span": (a, b), "a": ka, "b": kb, "len": kb - ka})
     for pc in pieces:  # cada pieza dura un número exacto de cuadros: imagen, voz y subtítulos no se desfasan
         pc["n"] = max(1, round(pc["len"] * fps))
         pc["len"] = pc["n"] / fps
@@ -285,9 +286,23 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
     src_inputs = list(inputs)  # lo que necesita la voz, sin imágenes ni capa de gráficos
     vfit = (f"crop={crop.w}:{crop.h}:{crop.x}:{crop.y},scale={fw}:{fh}:flags=lanczos{media.sdr_filter(probe)},"
             "setsar=1,format=yuv420p")
+    # Estabilización: se mide por tramo continuo, ya encuadrado (mismos cuadros al medir y al corregir)
+    takes: dict[tuple, dict] = {}
+    for pc in pieces:
+        if pc["kind"] != "card":
+            takes.setdefault((pc["src_idx"], pc["span"]), {"pieces": []})["pieces"].append(pc)
+    for k, ((si, _), take) in enumerate(takes.items()):
+        ra = min(pc["a"] for pc in take["pieces"]) - take["pieces"][0]["t_in"]
+        rb = max(pc["b"] for pc in take["pieces"]) - take["pieces"][0]["t_in"]
+        take["chain"] = f"[{si}:v]trim=start={ra:.4f}:end={rb:.4f},{vfit}"
+        take["trf"] = workdir / f"{name}_mov{k}.trf"
+    stab = stabilization.analyze(src_inputs, [(t["chain"], t["trf"]) for t in takes.values()], fw, fh,
+                                 probe.fps or fps, cfg.get("stabilization", {}))
+    stabilized = stab is not None and stab.applied
+    vpad = ""
     if splan.demo:  # la cara va en un marco sobre un fondo liso; Remotion redondea las esquinas
         bg = splan.layout["bg"].lstrip("#")
-        vfit += f",pad={W}:{H}:{splan.layout['face']['x']}:{splan.layout['face']['y']}:color=0x{bg}"
+        vpad = f",pad={W}:{H}:{splan.layout['face']['x']}:{splan.layout['face']['y']}:color=0x{bg}"
     afit = f"aresample={int(out_cfg['audio_rate'])},aformat=sample_fmts=fltp:channel_layouts=stereo"
 
     def exact_audio(pc: dict) -> str:
@@ -297,6 +312,12 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
                 f"afade=t=out:st={max(0.0, pc['len'] - 0.006):.4f}:d=0.006")
 
     parts, labels, a_parts, a_labels = [], [], [], []
+    if stabilized:
+        for k, take in enumerate(takes.values()):
+            for m, pc in enumerate(take["pieces"]):
+                pc["steady"] = f"[st{k}_{m}]"
+            parts.append(f"{take['chain']},{stab.transform.format(trf=take['trf'].as_posix())},format=yuv420p,"
+                         f"split={len(take['pieces'])}{''.join(pc['steady'] for pc in take['pieces'])}")
     for j, pc in enumerate(pieces):
         if pc["kind"] == "card":
             L = pc["len"]
@@ -316,8 +337,9 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
             a_labels.append(f"[a{j}]")
             continue
         ra, rb, si = pc["a"] - pc["t_in"], pc["b"] - pc["t_in"], pc["src_idx"]
-        parts.append(f"[{si}:v]trim=start={ra:.4f}:end={rb:.4f},setpts=PTS-{ra:.4f}/TB,fps={fps}:start_time=0,"
-                     f"tpad=stop_mode=clone:stop_duration=0.5,trim=end_frame={pc['n']},{vfit}[v{j}]")
+        fit = f"null{vpad}" if stabilized else f"{vfit}{vpad}"  # estabilizado: el tramo ya viene encuadrado
+        parts.append(f"{pc.get('steady') or f'[{si}:v]'}trim=start={ra:.4f}:end={rb:.4f},setpts=PTS-{ra:.4f}/TB,fps={fps}:start_time=0,"
+                     f"tpad=stop_mode=clone:stop_duration=0.5,trim=end_frame={pc['n']},{fit}[v{j}]")
         labels.append(f"[v{j}]")
         if has_audio:
             a_parts.append(f"[{si}:a]atrim=start={ra:.4f}:end={rb:.4f},asetpts=PTS-STARTPTS,{afit},{exact_audio(pc)}[a{j}]")
@@ -428,4 +450,4 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
     cpu = max(time.process_time() - t0, time.time() - wall0)
     covered = total if voice_only else sum(b - a for a, b in spans) + open_len
     return RenderResult(output, thumb, final_total, covered - total, crop, cpu, speed=speed, wpm=round(wpm, 1),
-                        loudness=loudness, overlays_drawn=drawn)
+                        loudness=loudness, overlays_drawn=drawn, stabilization=stab.report() if stab else {})

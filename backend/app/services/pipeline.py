@@ -269,6 +269,7 @@ def _process(db: Session, rec: Recording, storage, workdir: Path) -> None:
                 report["removed_silence_seconds"] = round(result.removed_seconds, 2)
                 report["face_found"] = result.crop.face_found
                 report["face_zoom"] = result.crop.zoom
+                report["stabilization"] = result.stabilization
                 report["ranges"] = [[round(a, 1), round(b, 1)] for a, b in cut.spans]
                 report["speed"] = result.speed
                 report["speech_wpm"] = result.wpm

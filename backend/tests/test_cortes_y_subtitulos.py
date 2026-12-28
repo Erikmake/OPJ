@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 from app.config import video_config
-from app.services import framing, glossary, media
+from app.services import framing, glossary, media, stabilization
 from app.services.captions import chunk_words
 from app.services.clip_selector import validate_proposals
 from app.services.editorial import ClipProposal, PlanFileError, _CorrectionModel, validate_corrections
@@ -139,11 +139,18 @@ def _onsets(raw: bytes, width: int, rate: float, level: int, gap: int, signed: b
     return out
 
 
-def test_many_cuts_keep_picture_sound_and_captions_together(plain, tmp_path):
+@pytest.mark.parametrize("steady", [False, True])
+def test_many_cuts_keep_picture_sound_and_captions_together(plain, tmp_path, monkeypatch, steady):
+    if steady:  # se fuerza la estabilización: no debe correr ni un cuadro
+        if not stabilization.available():
+            pytest.skip("FFmpeg sin vid.stab")
+        monkeypatch.setitem(video_config()["stabilization"], "min_shake", -1)
     src = tmp_path / "s.mov"
     _make(src, 62)
     spans = [(2 * k + .537 + .0013 * k, 2 * k + 1.8 + .0031 * k) for k in range(30)]
-    out = render_clip(src, media.probe(src), 0, 62, [], tmp_path / "w", "c", spans=spans).output
+    res = render_clip(src, media.probe(src), 0, 62, [], tmp_path / "w", "c", spans=spans)
+    assert res.stabilization.get("applied", False) is steady
+    out = res.output
     pic = subprocess.run(["ffmpeg", "-v", "error", "-i", str(out), "-vf", "scale=1:1", "-pix_fmt", "gray", "-f", "rawvideo", "-"],
                          capture_output=True).stdout
     snd = subprocess.run(["ffmpeg", "-v", "error", "-i", str(out), "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
@@ -163,7 +170,7 @@ import resource, sys
 sys.path.insert(0, "backend")
 from pathlib import Path
 from app.config import video_config
-from app.services import media
+from app.services import media, stabilization
 from app.services.video_editor import render_clip
 c = video_config(); c["output"]["preset"] = "ultrafast"
 for k in ("silence", "audio", "captions"): c[k]["enabled"] = False
@@ -192,7 +199,7 @@ def test_voice_filters_run_apart_from_the_image(plain, tmp_path, monkeypatch):
     _make(src, 6)
 
     def spy(cmd, *a, **k):
-        if "-filter_complex" in cmd:
+        if "-filter_complex" in cmd and "vidstabdetect" not in cmd[cmd.index("-filter_complex") + 1]:
             graphs.append((cmd[cmd.index("-filter_complex") + 1], cmd))
         return run(cmd, *a, **k)
 
