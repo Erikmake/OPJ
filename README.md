@@ -7,7 +7,7 @@ Tú grabas videos espontáneos (≈5 min), los subes desde el teléfono o el com
 1. Transcribe en español con marcas de tiempo.
 2. Decide de qué trata y qué **director creativo** corresponde.
 3. Elige uno o varios fragmentos de hasta 60 s con una idea completa y un buen gancho.
-4. Edita: recorta silencios, formato vertical 1080×1920, encuadre del rostro, subtítulos grandes, audio normalizado.
+4. Edita: recorta silencios, formato vertical 1080×1920, encuadre del rostro, estabilización si la cámara tiembla, subtítulos grandes, audio normalizado.
 5. Revisa la calidad técnica y visual.
 6. Te lo muestra para **aprobar, editar o rechazar**, y lo programa.
 7. Publica en **modo asistido**: a la hora programada te avisa con el video y el texto listos; tú lo subes desde

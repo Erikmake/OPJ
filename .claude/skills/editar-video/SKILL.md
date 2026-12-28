@@ -126,6 +126,8 @@ Genera `transcripcion.json` y `para_el_agente.md`. Avísale al usuario cuánto t
 - Escribe `trabajo/<nombre>/plan.json` con el formato del ejemplo (solo JSON válido). Si nada vale la pena,
   `editorial_decision: "discard"` y `clips: []`, y explícale al usuario por qué.
 - La voz (ruido, viento, volumen −14 LUFS) y el ritmo (~185 palabras/min) los ajusta el programa solo; no los decidas.
+- El temblor de la cámara también lo corrige solo, si lo hay (`stabilization` en el reporte: temblor medido, si se aplicó y cuánto acercó).
+  Para comparar sin corregir: `stabilization.enabled: false` en `config/video.yaml`, sin subir ese cambio.
 
 ## 5. Cortar, editar y exportar
 ```bash

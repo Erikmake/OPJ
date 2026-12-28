@@ -276,6 +276,10 @@ def cmd_doctor() -> int:
         "bash scripts/setup_editor.sh lo instala; sin él se usan los gráficos ASS, más simples")
     add("filtro zscale (video HDR de teléfono)", audio_enhance.ffmpeg_has_filter("zscale"), False,
         "FFmpeg sin zscale: los videos HDR no se podrán convertir a color normal")
+    from app.services import stabilization
+
+    add("filtros vid.stab (estabilizar cámara en mano)", stabilization.available(), False,
+        "FFmpeg sin vid.stab: los videos movidos salen sin estabilizar")
     node_has_playwright = bool(shutil.which("node")) and subprocess.run(
         ["node", "-e", "require('playwright')"], capture_output=True,
         env={**os.environ, "NODE_PATH": f"{os.environ.get('NODE_PATH', '')}:/usr/local/lib/node_modules_global:/opt/node-tools/node_modules"},
