@@ -11,7 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from app.services.captions import _clean, _ts
-from app.services.styles import image_data
+from app.services.material import is_motion
+from app.services.styles import image_data, motion_frames
 
 OVERLAY_TYPES = ("stat", "bars", "list", "label", "counter", "compare", "image")
 MAX_ITEMS = 4
@@ -479,7 +480,7 @@ def build_overlay_layer(hook: dict | None, timed: list[TimedOverlay], cfg: dict,
 
 
 # ----------------------------------------------------------------------------- escena para Remotion
-def _scene_item(spec: dict, start: float, end: float, zone_y: int, demo: bool = False) -> dict | None:
+def _scene_item(spec: dict, start: float, end: float, zone_y: int, demo: bool = False, fps: int = 30) -> dict | None:
     """Datos limpios de un gráfico para Remotion (los mismos que validan los constructores ASS). None si no sirve."""
     kind = spec.get("type")
     item: dict = {"type": kind, "start": round(start, 3), "end": round(end, 3)}
@@ -524,7 +525,11 @@ def _scene_item(spec: dict, start: float, end: float, zone_y: int, demo: bool = 
             item["src"] = image_data(str(spec["path"]), 900)[0]
     elif kind == "image" and demo and spec.get("path"):
         # estilo demo: Remotion dibuja la imagen en el escenario (con zoom y recuadro); FFmpeg no la compone
-        src, iw, ih = image_data(str(spec["path"]))
+        if is_motion(spec["path"]):
+            frames, iw, ih = motion_frames(str(spec["path"]), fps, end - start)
+            src, item["frames"] = frames[0], frames
+        else:
+            src, iw, ih = image_data(str(spec["path"]))
         item.update(src=src, iw=iw, ih=ih, text=str(spec.get("text", "")).strip(), mode="stage",
                     callout=[float(v) for v in (spec.get("callout") or [])])
     elif kind == "image":
@@ -575,7 +580,7 @@ def build_overlay_scene(hook: dict | None, timed: list[TimedOverlay], cfg: dict,
         scene["hook"] = {"kicker": (hook.get("kicker") or "").strip(), "text": hook["text"].strip(),
                          "highlight": (hook.get("highlight") or "").strip(), "seconds": round(hook_end, 3)}
     for spec, w_start, w_end in wins:
-        it = _scene_item(spec, w_start, w_end, zone_y, demo)
+        it = _scene_item(spec, w_start, w_end, zone_y, demo, int(cfg.get("output", {}).get("fps", 30)))
         if it:
             scene["items"].append(it)
     # los gráficos de Remotion comparten la misma zona: no se pisan (las imágenes que compone FFmpeg fuera de demo quedan aparte)

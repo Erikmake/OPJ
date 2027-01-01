@@ -27,6 +27,7 @@ export type Item = {
   right?: {value: string; label?: string};
   mode?: 'card' | 'fullscreen';
   src?: string; // imagen como data URL (estilo demo y miniatura del cierre)
+  frames?: string[]; // clip mudo (estilo demo): un cuadro por fotograma; al terminar queda el último
   iw?: number; // ancho y alto reales de la imagen
   ih?: number;
   callout?: number[]; // [x, y, ancho, alto] entre 0 y 1: recuadro amarillo sobre la imagen

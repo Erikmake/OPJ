@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import json
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -87,3 +88,16 @@ def image_data(path: str, max_side: int = 1500) -> tuple[str, int, int]:
     if proc.returncode != 0 or not proc.stdout:
         raise ValueError(f"No se pudo preparar la imagen {Path(path).name}")
     return "data:image/jpeg;base64," + base64.b64encode(proc.stdout).decode("ascii"), ow, oh
+
+
+@lru_cache(maxsize=8)
+def motion_frames(path: str, fps: int, seconds: float, max_side: int = 916) -> tuple[list[str], int, int]:
+    """(cuadros JPEG como data URL, ancho, alto) de un clip mudo, para que Remotion lo dibuje en el escenario."""
+    _, w, h = image_data(path, max_side)
+    with tempfile.TemporaryDirectory(prefix="vbframes-") as tmp:
+        proc = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-t", f"{seconds:.3f}", "-vf", f"fps={fps},scale={w}:{h}",
+                               "-q:v", "4", f"{tmp}/%04d.jpg"], capture_output=True, timeout=120)
+        files = sorted(Path(tmp).glob("*.jpg"))
+        if proc.returncode != 0 or not files:
+            raise ValueError(f"No se pudo preparar el clip {Path(path).name}")
+        return ["data:image/jpeg;base64," + base64.b64encode(f.read_bytes()).decode("ascii") for f in files], w, h

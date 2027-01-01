@@ -15,6 +15,7 @@ from app.services.transcription import Segment, make_transcriber
 
 AUDIO_EXT = {".m4a", ".mp3", ".wav", ".aac", ".ogg", ".opus", ".flac", ".mp4", ".mov", ".webm", ".3gp", ".amr"}
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp"}
+MOTION_EXT = {".mp4", ".mov", ".webm"}  # sin audio son clips mudos (p. ej. de `render3d`) y se usan como una imagen
 CACHE_NAME = "transcripciones.json"
 
 
@@ -58,7 +59,8 @@ class MaterialLibrary:
         for a in self.audios.values():
             lines.append(f"- Audio `{a.name}` ({a.duration:.1f} s): «{a.text}»")
         for name, path in self.images.items():
-            lines.append(f"- Imagen `{name}`" + (f" ({image_size(path)})" if path else ""))
+            kind = f"Clip mudo de {audio_duration(path):.1f} s (se usa como `image`)" if path and is_motion(path) else "Imagen"
+            lines.append(f"- {kind} `{name}`" + (f" ({image_size(path)})" if path else ""))
         lines += ["", "Los audios van en el campo `audios` del clip y las imágenes como `overlays` de tipo `image` (ver el "
                   "formato de la respuesta). El nombre del archivo debe ser exactamente el indicado."]
         return "\n".join(lines) + "\n"
@@ -73,6 +75,17 @@ def image_size(path: Path) -> str:
     except ValueError:
         return "tamaño desconocido"
     return f"{w}×{h}, " + ("vertical" if h > w else "horizontal" if w > h else "cuadrada")
+
+
+def is_motion(path: str | Path) -> bool:
+    """¿Es un clip mudo (se mueve) y no una imagen fija?"""
+    return Path(path).suffix.lower() in MOTION_EXT
+
+
+def has_audio_stream(path: Path) -> bool:
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0",
+                          str(path)], capture_output=True, text=True)
+    return out.returncode != 0 or bool(out.stdout.strip())  # si no se puede leer, se trata como audio (como siempre)
 
 
 def audio_duration(path: Path) -> float:
@@ -103,7 +116,7 @@ def load_library(folder: str | Path, *, transcribe: bool = True) -> MaterialLibr
         ext = path.suffix.lower()
         if path.name.startswith(".") or path.name.endswith(".transcript.json") or path.name == CACHE_NAME:
             continue
-        if ext in IMAGE_EXT:
+        if ext in IMAGE_EXT or (ext in MOTION_EXT and not has_audio_stream(path)):
             lib.images[path.name] = path
         elif ext in AUDIO_EXT:
             sig = _signature(path)

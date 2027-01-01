@@ -53,6 +53,22 @@ python -m app.cli capture <url pública> --out trabajo/<nombre>/materiales/<nomb
 - Haz las capturas **después** de transcribir (sabrás qué mostrar) y **antes** de escribir el plan; pasa la carpeta con `--material`
   en `process` (si la creaste después de `transcribe`, vuelve a ejecutar `transcribe` con `--material` para que quede listada).
 
+## 2d. Escenas 3D con Blender (solo si el video lo pide)
+Lo decides tú con la sección 4e del manual de ganchos y gráficos: la mayoría de los videos **no** lleva 3D. Si corresponde, hazlo después de
+transcribir y antes del plan. Blender se instala solo la primera vez (menos de un minuto); no lo instales «por si acaso».
+```bash
+# 1) escribe trabajo/<nombre>/escena.py con `def escena(e)`; parte de scripts/blender/ejemplo_edificio.py
+# 2) revisa un cuadro (segundos) y MÍRALO; repite hasta que se entienda sin explicación
+python -m app.cli render3d trabajo/<nombre>/escena.py --out /tmp/cuadro.png --formato card [--at 1.5]
+# 3) el clip completo (varios minutos: ejecútalo en segundo plano)
+python -m app.cli render3d trabajo/<nombre>/escena.py --out trabajo/<nombre>/materiales/escena.mp4 --formato card --seconds 3
+```
+- `--formato` según dónde irá: `card` (marco arriba), `demo` (escenario) o `fullscreen`. Las piezas disponibles (`fondo`, `luz`, `caja`, `cilindro`,
+  `texto`, `crecer`, `mover`, `camara`) están en `scripts/blender/estudio.py`; para lo demás usa `bpy`.
+- Pasa la carpeta con `--material` y usa el clip en el plan: `{"type": "image", "file": "escena.mp4", "mode": "card", …}`, con `seconds` igual al
+  largo del clip. Si Blender falla o no se puede instalar, sigue sin 3D con un gráfico y dilo en la entrega.
+- No descargues modelos 3D de terceros sin revisar que su licencia permita uso comercial.
+
 ## 3. Transcribir
 ```bash
 python -m app.cli transcribe trabajo/<nombre>/original.mp4 --out trabajo/<nombre> \

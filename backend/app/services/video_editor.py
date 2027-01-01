@@ -13,7 +13,7 @@ from pathlib import Path
 from app.config import REPO_ROOT, video_config
 from app.services import audio_enhance, media, remotion_layer
 from app.services.captions import Interval, build_ass, build_timeline, map_time, remap_words
-from app.services.material import AudioInsert
+from app.services.material import AudioInsert, is_motion
 from app.services.framing import Crop, compute_crop
 from app.services.overlays import (IMAGE_CARD_H, IMAGE_CARD_W, TimedOverlay, build_overlay_layer,
                                    build_overlay_scene, default_seconds, overlay_window)
@@ -61,6 +61,17 @@ def _music_track(cfg: dict) -> Path | None:
     return random.choice(tracks) if tracks else None
 
 
+def _still_or_motion(path, seconds: float, fps: int) -> list[str]:
+    """Entrada de FFmpeg para un apoyo visual: la imagen fija se repite; el clip mudo corre una vez (al final se congela)."""
+    loop = [] if is_motion(path) else ["-loop", "1", "-framerate", str(fps)]
+    return [*loop, "-t", f"{seconds:.3f}", "-i", str(path)]
+
+
+def _hold(path, fps: int) -> str:
+    """Filtro inicial de un clip mudo: cuadros por segundo del video y último cuadro congelado si queda corto."""
+    return f"fps={fps},tpad=stop_mode=clone:stop_duration=30," if is_motion(path) else ""
+
+
 def _image_filter(idx: int, label: str, spec: dict, start: float, end: float, W: int, H: int, fps: int,
                   zone_y: int) -> tuple[str, int, int]:
     """Cadena de FFmpeg para una imagen subida: encuadre, movimiento suave (zoom o paneo) y entrada/salida con fundido.
@@ -71,7 +82,7 @@ def _image_filter(idx: int, label: str, spec: dict, start: float, end: float, W:
     card = spec.get("mode") == "card"
     w, h = (IMAGE_CARD_W, IMAGE_CARD_H) if card else (W, H)
     n = max(1, int((end - start) * fps))
-    motion = spec.get("motion", "zoom_in")
+    motion = "none" if is_motion(spec["path"]) else spec.get("motion", "zoom_in")  # el clip ya trae su movimiento
     cx, cy = "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
     if motion == "zoom_out":
         z, x = f"1.12-0.12*on/{n}", cx
@@ -83,7 +94,10 @@ def _image_filter(idx: int, label: str, spec: dict, start: float, end: float, W:
         z, x = f"1+0.12*on/{n}", cx
     border = f",pad={w + 16}:{h + 16}:8:8:color=0xFFE500" if card else ""
     fade = min(0.2, (end - start) / 4)
-    chain = (f"[{idx}:v]scale={2 * w}:{2 * h}:force_original_aspect_ratio=increase,crop={2 * w}:{2 * h},"
+    hold = _hold(spec["path"], fps)
+    if hold:
+        hold += f"trim=duration={end - start:.3f},"
+    chain = (f"[{idx}:v]{hold}scale={2 * w}:{2 * h}:force_original_aspect_ratio=increase,crop={2 * w}:{2 * h},"
              f"zoompan=z='{z}':x='{x}':y='{cy}':d=1:s={w}x{h}:fps={fps}{border},setsar=1,format=yuva420p,"
              f"setpts=PTS+{start:.3f}/TB,fade=t=in:st={start:.3f}:d={fade:.2f}:alpha=1,"
              f"fade=t=out:st={end - fade:.3f}:d={fade:.2f}:alpha=1[{label}]")
@@ -255,7 +269,7 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
         n_in += 1
         if pc["ins"].image:
             pc["i_idx"] = n_in
-            inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{pc['len']:.3f}", "-i", str(pc["ins"].image)]
+            inputs += _still_or_motion(pc["ins"].image, pc["len"], fps)
             n_in += 1
     vfit = (f"crop={crop.w}:{crop.h}:{crop.x}:{crop.y},scale={fw}:{fh}:flags=lanczos,setsar=1,fps={fps},format=yuv420p")
     if splan.demo:  # la cara va en un marco sobre un fondo liso; Remotion redondea las esquinas
@@ -267,7 +281,7 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
         if pc["kind"] == "card":
             L = pc["len"]
             if pc.get("i_idx") is not None:
-                parts.append(f"[{pc['i_idx']}:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+                parts.append(f"[{pc['i_idx']}:v]{_hold(pc['ins'].image, fps)}scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
                              f"eq=brightness=-0.3:saturation=0.9,setsar=1,fps={fps},format=yuv420p,"
                              f"trim=duration={L:.3f},setpts=PTS-STARTPTS[v{j}]")
             else:
@@ -317,7 +331,7 @@ def render_clip(src: Path, probe: media.ProbeResult, start: float, end: float,
         parts.append(f"[{last}]{zoom_filter(zoom_expression(zoom_spans), W, H)}[vzoom]")
         last = "vzoom"
     for k, (spec, w_start, w_end) in enumerate(image_wins):  # imágenes subidas, antes de los textos
-        inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{w_end - w_start + 0.5:.3f}", "-i", str(spec["path"])]
+        inputs += _still_or_motion(spec["path"], w_end - w_start + 0.5, fps)
         chain, px, py = _image_filter(n_in, f"img{k}", spec, w_start, w_end, W, H, fps, int(ov_cfg.get("zone_y", 300)))
         n_in += 1
         parts.append(chain)

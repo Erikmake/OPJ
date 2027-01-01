@@ -68,6 +68,10 @@ Otras piezas: `at_word` (el gráfico entra en la palabra exacta), `callout` (rec
 ni contraseñas. El contenedor solo llega a los sitios que permite la red del entorno: si un sitio no abre (`SIN_ACCESO`), hay que
 agregarlo a los hosts permitidos del entorno o mandar la captura. El agente mira cada captura antes de usarla y cita la fuente.
 
+**Escenas 3D (opcional):** `python -m app.cli render3d escena.py --out trabajo/<nombre>/materiales/x.mp4 [--formato card|demo|fullscreen]`.
+El guionista puede sugerirlas y el director decide si el video las necesita (manual de ganchos y gráficos, sección 4e). Blender se instala
+solo la primera vez que se usa. Sin tarjeta gráfica, un clip de 3 s demora varios minutos; revisa antes un cuadro con salida `.png`.
+
 ## Qué pasa por dentro
 ```bash
 bash scripts/setup_editor.sh

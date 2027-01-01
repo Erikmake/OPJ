@@ -283,7 +283,7 @@ class _OverlayModel(BaseModel):
     suffix: str = ""  # counter: después de la cifra («millones», «%»)
     left: _SideModel | None = None  # compare: lado A
     right: _SideModel | None = None  # compare: lado B
-    file: str = ""  # image: archivo de la carpeta de materiales
+    file: str = ""  # image: archivo de la carpeta de materiales (imagen o clip mudo)
     mode: str = "fullscreen"  # image: fullscreen (tapa la cara, sigue tu audio) | card (marco arriba, la cara se ve)
     motion: str = "zoom_in"  # image: zoom_in | zoom_out | pan | none
     callout: list[float] = []  # image (estilo demo): [x, y, ancho, alto] entre 0 y 1; recuadro amarillo que resalta esa zona
@@ -396,7 +396,8 @@ def system_prompt() -> str:
         "- `overlays`: 3–6 gráficos con `at_segment` dentro de los tramos elegidos: `stat`, `bars`, `list`, `label`, "
         "`counter` (cifra que sube animada: `value` numérico + `prefix`/`suffix`/`label`), `compare` (`left` y `right` con `value` y `label`) e "
         "`image` (una imagen subida: `file`, `mode` fullscreen = tapa la cara y sigue tu audio, o card = marco arriba con la cara visible; "
-        "`motion` zoom_in/zoom_out/pan/none; `text` = pie de foto). Solo cifras que la persona dijo.\n"
+        "`motion` zoom_in/zoom_out/pan/none; `text` = pie de foto; `file` también puede ser un clip mudo .mp4 de los materiales, "
+        "p. ej. una escena 3D). Solo cifras que la persona dijo.\n"
         "`image` también puede llevar `callout` ([x, y, ancho, alto] entre 0 y 1; solo `demo`) y `cta` es el cierre (`title`, `text`, "
         "`file` opcional, `meta` opcional). Cada gráfico admite `at_word` (palabra del segmento en la que entra, desde 0).\n"
         "- `style`: `hablado` (por defecto: cara completa, subtítulos grandes), `dinamico` (cara completa con subtítulos limpios, "

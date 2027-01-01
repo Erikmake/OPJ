@@ -8,6 +8,7 @@
   python -m app.cli transcribe video.mp4 --out trabajo/video        # transcripción + instrucciones para el agente
   python -m app.cli process video.mp4 --transcript trabajo/video/transcripcion.json \
       --plan trabajo/video/plan.json --export salida/video           # corta, edita y deja los clips y textos
+  python -m app.cli render3d escena.py --out trabajo/video/materiales/x.mp4   # escena 3D (Blender, se instala solo)
   python -m app.cli doctor            # revisa que la máquina pueda editar (FFmpeg, filtros, modelos)
   python -m app.cli cleanup [--dry-run]
   python -m app.cli learn
@@ -189,6 +190,23 @@ def cmd_capture(url: str, out: str, extra: list[str]) -> int:
     return 0
 
 
+def cmd_render3d(args) -> int:
+    """Escena 3D con Blender como material del video. Instala Blender si falta (solo la primera vez)."""
+    from app.services import render3d
+
+    t0 = time.monotonic()
+    if not render3d.available():
+        print("Instalando Blender (solo la primera vez en esta sesión)…", file=sys.stderr)
+    try:
+        out = render3d.render(Path(args.scene), Path(args.out), fmt=args.formato, seconds=args.seconds, fps=args.fps,
+                              samples=args.samples, at=args.at)
+    except render3d.Render3DError as exc:
+        print(f"No se pudo hacer la escena 3D: {exc}", file=sys.stderr)
+        return 1
+    print(f"{out} ({time.monotonic() - t0:.0f} s)")
+    return 0
+
+
 def cmd_doctor() -> int:
     """Revisa que la máquina pueda editar: FFmpeg y sus filtros, modelo de ruido, fuentes y librerías."""
     import importlib.util
@@ -226,6 +244,8 @@ def cmd_doctor() -> int:
     ).returncode == 0
     add("Playwright (capturas de páginas para el estilo demo)", node_has_playwright, False,
         "opcional: `npm i -g playwright`; sin él no se pueden sacar capturas con `capture` (sí usar imágenes subidas)")
+    add("Blender (escenas 3D)", shutil.which("blender") is not None, False,
+        "opcional: se instala solo la primera vez que se usa `render3d`")
     width = max(len(r[0]) for r in rows)
     failed_critical = False
     for name, ok, critical, detail in rows:
@@ -384,6 +404,14 @@ def main(argv: list[str] | None = None) -> int:
     cp.add_argument("--wait", type=int, default=1500, help="milisegundos de espera antes de capturar")
     cp.add_argument("--scroll", type=int, default=0, help="píxeles que baja la página antes de capturar")
     cp.add_argument("--dark", action="store_true", help="pide la versión oscura de la página")
+    r3 = sub.add_parser("render3d", help="escena 3D con Blender (material mudo para el video)")
+    r3.add_argument("scene", help="escena .py con `def escena(e)` (ejemplo: scripts/blender/ejemplo_edificio.py)")
+    r3.add_argument("--out", required=True, help=".mp4 = clip completo · .png = un solo cuadro (para revisar antes)")
+    r3.add_argument("--formato", choices=["card", "demo", "fullscreen"], default="card", help="dónde irá en el video")
+    r3.add_argument("--seconds", type=float, default=3.0)
+    r3.add_argument("--fps", type=int, default=30)
+    r3.add_argument("--samples", type=int, help="muestras de luz por píxel (más = menos grano y más lento)")
+    r3.add_argument("--at", type=float, help="con .png: segundo que se dibuja (por defecto, el final)")
     rp = sub.add_parser("reporte", help="mezcla de temas publicada vs meta, consultas y ventas por tema")
     rp.add_argument("--dias", type=int, default=7)
     rp.add_argument("--json", action="store_true")
@@ -442,6 +470,8 @@ def main(argv: list[str] | None = None) -> int:
         extra += ["--dark"] if args.dark else []
         extra += ["--selector", args.selector] if args.selector else []
         return cmd_capture(args.url, args.out, extra)
+    elif args.cmd == "render3d":
+        return cmd_render3d(args)
     elif args.cmd == "gen-key":
         from cryptography.fernet import Fernet
 

@@ -44,6 +44,8 @@ PYTHONPATH=backend uvicorn app.main:app --reload
 - `backend/app/integrations/` plataformas (simulada, TikTok, Instagram).
 - `backend/app/services/styles.py` estilos de video que elige el director (`hablado`, `dinamico`, `demo`); `scripts/capture.mjs`
   (comando `capture`) saca capturas de páginas públicas como material del estilo `demo`.
+- `backend/app/services/render3d.py` + `scripts/blender/` (comando `render3d`): escenas 3D con Blender como clip mudo del material. Opcional: lo elige
+  el director (manual de ganchos, 4e) y Blender se instala solo la primera vez; no va en `setup_editor.sh`.
 - `.claude/skills/editar-video/` edición desde el chat (docs/EDITAR_DESDE_EL_CHAT.md).
 - `instructions/` prompts de los directores (versionados automáticamente en `prompt_versions`).
 - `instructions/linea_editorial.md` (personaje de Nike, temas y porcentajes) e `instructions/historias.md` (banco de

@@ -1,5 +1,5 @@
 import React from 'react';
-import {interpolate, spring, useCurrentFrame, useVideoConfig} from 'remotion';
+import {Img, interpolate, spring, useCurrentFrame, useVideoConfig} from 'remotion';
 import {FONT, INK, YELLOW, fitSize} from './theme';
 import {Item, Rect} from './types';
 
@@ -10,6 +10,7 @@ export const StageImage: React.FC<{it: Item; stage: Rect; seconds: number}> = ({
   const end = Math.round(seconds * fps);
   const enter = spring({frame: f, fps, config: {damping: 16, stiffness: 160, mass: 0.7}});
   const out = interpolate(f, [end - 7, end], [1, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
+  const src = it.frames?.length ? it.frames[Math.min(f, it.frames.length - 1)] : it.src; // clip mudo o imagen fija
   const pad = 22;
   const bw = stage.w - pad * 2;
   const bh = stage.h - pad * 2 - (it.text ? 96 : 0);
@@ -33,7 +34,7 @@ export const StageImage: React.FC<{it: Item; stage: Rect; seconds: number}> = ({
       <div style={{position: 'absolute', inset: 0, borderRadius: 36, background: '#fff', boxShadow: '0 24px 60px rgba(40,30,10,.28)', overflow: 'hidden'}}>
         <div style={{position: 'absolute', left: pad, top: pad, width: bw, height: bh, overflow: 'hidden', borderRadius: 18}}>
           <div style={{position: 'absolute', left: ox, top: oy, width: rw, height: rh, transform: `scale(${zoom})`, transformOrigin: `${originX}% ${originY}%`}}>
-            {it.src ? <img src={it.src} style={{width: '100%', height: '100%', display: 'block'}} /> : null}
+            {src ? <Img src={src} style={{width: '100%', height: '100%', display: 'block'}} /> : null}
             {co ? (
               <div style={{position: 'absolute', left: `${co[0] * 100}%`, top: `${co[1] * 100}%`, width: `${co[2] * 100}%`, height: `${co[3] * 100}%`,
                 border: `${5}px solid ${YELLOW}`, borderRadius: 10, boxShadow: '0 0 0 3px rgba(0,0,0,.18)',

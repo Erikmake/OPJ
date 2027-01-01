@@ -102,7 +102,7 @@ Se muestran en la franja superior, sin tapar la cara ni los subtítulos. Máximo
 | `label` | Marcar de qué se habla (p. ej. «Forma 1: …») | `text` (máx. ~8 palabras), `seconds` ≈ 2,5 |
 | `counter` | Una cifra que **sube animada** desde 0 (más llamativa que `stat`) | `value` numérico («1.000», «250», «2,5»), `prefix` («$»), `suffix` («millones», «%»), `label`, `seconds` ≈ 3,5 |
 | `compare` | Dos valores frente a frente (antes/después, con/sin) | `title`, `left` y `right` con `value` y `label`, `seconds` ≈ 4 |
-| `image` | Una **imagen del material** (foto, mapa, captura de pantalla) con movimiento suave | `file` (nombre exacto), `mode`, `motion`, `text` (pie de foto), `callout` (solo `demo`), `seconds` ≈ 3 |
+| `image` | Una **imagen del material** (foto, mapa, captura de pantalla) con movimiento suave, o un **clip mudo** (escena 3D, sección 4e) | `file` (nombre exacto), `mode`, `motion`, `text` (pie de foto), `callout` (solo `demo`), `seconds` ≈ 3 |
 | `cta` | Cierre: tarjeta «tutorial / enlace» con etiqueta de marcador | `title`, `text` («enlace en mi perfil»), `file` (miniatura, opcional), `meta` (p. ej. «14:22», solo si la persona lo dijo), `seconds` ≈ 4 |
 
 Reglas:
@@ -187,6 +187,25 @@ python -m app.cli capture https://sitio.publico/pagina --out trabajo/<nombre>/ma
 Si el video lleva una invitación (ver tutorial, enlace, perfil), ciérralo con un `cta` en los últimos ~4 s: `title` («Tutorial completo»),
 `text` («enlace en mi perfil») y, si hay, `file` con una miniatura. **Una sola invitación** y alineada con lo que el video entregó. No
 inventes duración ni enlaces.
+
+### 4e. Qué herramienta usar para cada apoyo (incluye 3D)
+Decide apoyo por apoyo, en este orden, y quédate con la **primera** que sirva:
+1. **Mostrar lo real** (foto, documento, sitio): imagen subida o `capture`. Siempre le gana a una recreación.
+2. **Una cifra, lista, comparación o texto:** `counter`, `bars`, `compare`, `list`, `stat`, `label`. Se hacen en segundos y se leen mejor en el
+   teléfono que cualquier 3D.
+3. **Un objeto, un espacio o un mecanismo que no se puede fotografiar y que se entiende por su volumen o por cómo se mueve:** escena 3D
+   con Blender (`render3d`). Ejemplos: un edificio que se abre para mostrar qué departamento se remata, un terreno que se divide en lotes,
+   las piezas de un producto que se separan, cajas que se acumulan en una bodega para mostrar capital detenido.
+
+Reglas del 3D:
+- **Es la excepción:** la mayoría de los videos no lleva. Máximo **uno por video**, de 2–4 s, en la idea que más cuesta explicar hablando.
+  Si la misma idea se entiende con un gráfico del punto 2, usa el gráfico.
+- Un clip de 3 s demora **varios minutos** en hacerse. Por eso se decide antes de escribir el plan y se revisa primero un solo cuadro (`.png`).
+- **Es una ilustración, no una prueba.** Nunca recrees una propiedad, un documento o un hecho concreto como si fuera real. Si puede
+  confundirse, pon `text: "Ilustración"`. Las cantidades que se vean (pisos, lotes, cajas) no pueden contradecir lo que dijo la persona.
+- En el plan va como un `image` cuyo `file` es el clip `.mp4`: mismos `mode`, `text`, `at_segment` y `at_word`; `motion` no aplica porque
+  ya se mueve. Anota en `reasoning` por qué el 3D le ganó a las opciones 1 y 2.
+- Si la ficha del guionista sugiere 3D, es una idea, no una orden: decides tú con lo que de verdad se grabó.
 
 ## 5. Lo que NO decides tú (lo hace el programa)
 Limpieza de ruido y viento, volumen (−14 LUFS), velocidad (se acelera hasta ~185 palabras por minuto, máx. 1,25×),

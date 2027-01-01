@@ -21,7 +21,7 @@ Puntos (3 ideas para explayarte, no para recitar):
 2. …
 3. …
 Prueba de calle: la historia o el dato de historias.md que lo respalda (cita la sección) o «ninguna».
-Mostrar (opcional): documento, captura o foto, o «nada: se nombra».
+Mostrar (opcional): documento, captura o foto; «gráfico: …»; «3D: …»; o «nada: se nombra».
 Cierre: la invitación de la línea editorial para este tema.
 Ojo: la regla que no hay que pisar en este video (si aplica).
 ```
@@ -52,6 +52,9 @@ Ojo: la regla que no hay que pisar en este video (si aplica).
     si los datos lo piden, propónselo a Nike.
 11. **El código de la ficha** (`G-AAAAMMDD-NN`, fecha de la grabación y número) va en el nombre del archivo de la
     toma (p. ej. `G-20261210-07.mp4`) o se le dice al editor. Así, al editar, el clip queda unido a su ficha.
+12. **Qué mostrar**: elige la herramienta con la sección 4e de `manual_ganchos_y_graficos.md`: primero lo real, después
+    un gráfico, y 3D (`3D: qué se ve y qué se mueve`, en una frase) solo si la idea se entiende por su volumen o su
+    movimiento y no hay cómo fotografiarla. A lo más 1 de cada 10 fichas. Es una sugerencia: el director decide al editar.
 
 ## Orden de la sesión de grabación
 Agrupa las fichas por tema (Nike graba mejor en bloque) y pon primero las de licitaciones. Sugiere grabar cada ficha
